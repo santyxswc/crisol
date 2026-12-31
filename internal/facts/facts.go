@@ -43,9 +43,14 @@ type Fact struct {
 	Checked    time.Time      `json:"checked"`
 }
 
+// unknownPlace is the Place of the verdict on the uses whose place in the page
+// could not be determined.
+const unknownPlace = "unknown"
+
 // Holds reports whether the fact meets the bar for writing a rule:
 // resists in every used place, and in html-body, attr-double and attr-single
-// whether used or not.
+// whether used or not. A use in a place that could not be determined never
+// meets it, whatever its verdict says.
 func (f Fact) Holds() bool {
 	if len(f.Places) == 0 {
 		return false
@@ -56,6 +61,9 @@ func (f Fact) Holds() bool {
 		"attr-single": true,
 	}
 	for _, place := range f.Places {
+		if place.Place == unknownPlace {
+			return false
+		}
 		if !place.Resists {
 			// Broken in a used place or a required place
 			if place.Used || requiredPlaces[place.Place] {

@@ -33,6 +33,8 @@ func TestHolds(t *testing.T) {
 		{"required place (html-body) resists even if not used", []PlaceVerdict{resistsNotUsed}, true},
 		{"required place (html-body) broken even if not used", []PlaceVerdict{brokenNotUsed}, false},
 		{"non-required place broken but not used - holds", []PlaceVerdict{{Place: "script-double", Resists: false, Inputs: 10, BrokenBy: breakingCall, Output: breakingCall, Used: false}}, true},
+		{"a use in an unknown place", []PlaceVerdict{resists, {Place: "unknown", Resists: false, Inputs: 12, Used: true}}, false},
+		{"a use in an unknown place, whatever its verdict", []PlaceVerdict{resists, {Place: "unknown", Resists: true, Inputs: 12, Used: true}}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

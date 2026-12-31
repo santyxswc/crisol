@@ -131,18 +131,24 @@ func everyPlace() []place.Place {
 }
 
 // runSettle calls settle on a project of two functions: `basic` resists in
-// the three basic places and `strict` in every place.
-func runSettle(t *testing.T, dir string, scanner *routedScanner) (outcomes []Outcome, after, silenced int) {
+// the three basic places and `strict` in every place. The functions of more
+// resist like `basic` and their outcomes come after those two.
+func runSettle(t *testing.T, dir string, scanner *routedScanner, more ...string) (outcomes []Outcome, after, silenced int) {
 	t.Helper()
 	basicFact, basicOutcome := tested("basic", basicPlaces...)
 	strictFact, strictOutcome := tested("strict", everyPlace()...)
 	outcomes = []Outcome{basicOutcome, strictOutcome}
+	all := []facts.Fact{basicFact, strictFact}
+	for _, name := range more {
+		fact, outcome := tested(name, basicPlaces...)
+		all, outcomes = append(all, fact), append(outcomes, outcome)
+	}
 	first, err := scanner.Scan(context.Background(), dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := Config{Root: dir, Scanner: scanner}
-	after, silenced, err = settle(context.Background(), cfg, []facts.Fact{basicFact, strictFact}, filepath.Join(dir, "out", "rules"), outcomes, first.Candidates)
+	after, silenced, err = settle(context.Background(), cfg, all, filepath.Join(dir, "out", "rules"), outcomes, first.Candidates)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +181,7 @@ func TestSettleBasicPlaces(t *testing.T) {
 func TestSettleOtherPlaceThroughFunctionThatResists(t *testing.T) {
 	dir := t.TempDir()
 	f := page(t, dir, inBody, inUnquoted)
-	if got := placeOf(dir, f[1]); got != place.AttrUnquoted {
+	if got := placeOf(Config{Root: dir}, f[1]); got != place.AttrUnquoted {
 		t.Fatalf("place of the second alarm: got %s, want %s", got, place.AttrUnquoted)
 	}
 	scanner := &routedScanner{alarms: []routedAlarm{
@@ -225,8 +231,9 @@ func TestSettleTwoRoutes(t *testing.T) {
 	}
 }
 
-// TestSettleUnknownPlace: in a place that cannot be determined only a
-// function that resists everywhere may silence an alarm.
+// TestSettleUnknownPlace: in a place that cannot be determined no function may
+// silence an alarm, not even one that resists in every place there is a test
+// for.
 func TestSettleUnknownPlace(t *testing.T) {
 	dir := t.TempDir()
 	f := page(t, dir, inBody, inBody)
@@ -236,11 +243,94 @@ func TestSettleUnknownPlace(t *testing.T) {
 		{f[1], [][]string{{"strict"}}},
 	}}
 	outcomes, after, silenced := runSettle(t, dir, scanner)
-	if outcomes[0].Rule || outcomes[0].Withdrawn != string(place.Unknown) {
-		t.Errorf("basic: rule %v, withdrawn %q; want no rule, withdrawn in %s", outcomes[0].Rule, outcomes[0].Withdrawn, place.Unknown)
+	for _, o := range outcomes {
+		if o.Rule || o.Withdrawn != string(place.Unknown) {
+			t.Errorf("%s: rule %v, withdrawn %q; want no rule, withdrawn in %s", o.Function, o.Rule, o.Withdrawn, place.Unknown)
+		}
+	}
+	if after != 2 || silenced != 0 {
+		t.Errorf("after %d, silenced %d; want 2 and 0", after, silenced)
+	}
+}
+
+// TestSettleUnknownPlaceOneGuilty: only the rule that silenced the alarm in
+// the unknown place is withdrawn, whichever it is. The other one keeps
+// silencing its own alarm in the body.
+func TestSettleUnknownPlaceOneGuilty(t *testing.T) {
+	for guilty, name := range []string{"basic", "strict"} {
+		t.Run(name, func(t *testing.T) {
+			innocent := 1 - guilty
+			dir := t.TempDir()
+			f := page(t, dir, inBody, inBody)
+			f[0].Path = "missing.php"
+			scanner := &routedScanner{alarms: []routedAlarm{
+				{f[0], [][]string{{name}}},
+				{f[1], [][]string{{[]string{"basic", "strict"}[innocent]}}},
+			}}
+			outcomes, after, silenced := runSettle(t, dir, scanner)
+			if o := outcomes[guilty]; o.Rule || o.Withdrawn != string(place.Unknown) {
+				t.Errorf("guilty: rule %v, withdrawn %q; want no rule, withdrawn in %s", o.Rule, o.Withdrawn, place.Unknown)
+			}
+			if o := outcomes[innocent]; !o.Rule || o.Withdrawn != "" {
+				t.Errorf("innocent: rule %v, withdrawn %q; want its rule kept", o.Rule, o.Withdrawn)
+			}
+			if after != 1 || silenced != 1 {
+				t.Errorf("after %d, silenced %d; want 1 and 1", after, silenced)
+			}
+		})
+	}
+}
+
+// TestSettleKnownPlaceOneGuilty: of two functions that do not resist in the
+// attribute without quotes, only the one that the alarm goes through loses
+// its rule.
+func TestSettleKnownPlaceOneGuilty(t *testing.T) {
+	dir := t.TempDir()
+	f := page(t, dir, inUnquoted, inBody)
+	scanner := &routedScanner{alarms: []routedAlarm{
+		{f[0], [][]string{{"basic"}}},
+		{f[1], [][]string{{"other"}}},
+	}}
+	outcomes, after, silenced := runSettle(t, dir, scanner, "other")
+	if outcomes[0].Rule || outcomes[0].Withdrawn != string(place.AttrUnquoted) {
+		t.Errorf("basic: rule %v, withdrawn %q; want no rule, withdrawn in %s", outcomes[0].Rule, outcomes[0].Withdrawn, place.AttrUnquoted)
+	}
+	if !outcomes[1].Rule || !outcomes[2].Rule || after != 1 || silenced != 1 {
+		t.Errorf("rules %v %v, after %d, silenced %d; want both kept, 1 and 1", outcomes[1].Rule, outcomes[2].Rule, after, silenced)
+	}
+}
+
+// TestSettleSeveralTogether: the alarm has two routes, each through a function
+// that does not resist in its place, so neither rule silences it alone. Both
+// are withdrawn, and the rule that holds there is not.
+func TestSettleSeveralTogether(t *testing.T) {
+	dir := t.TempDir()
+	f := page(t, dir, inUnquoted, inUnquoted)
+	scanner := &routedScanner{alarms: []routedAlarm{
+		{f[0], [][]string{{"basic"}, {"other"}}},
+		{f[1], [][]string{{"strict"}}},
+	}}
+	outcomes, after, silenced := runSettle(t, dir, scanner, "other")
+	for _, i := range []int{0, 2} {
+		if o := outcomes[i]; o.Rule || o.Withdrawn != string(place.AttrUnquoted) {
+			t.Errorf("%s: rule %v, withdrawn %q; want no rule, withdrawn in %s", o.Function, o.Rule, o.Withdrawn, place.AttrUnquoted)
+		}
 	}
 	if !outcomes[1].Rule || after != 1 || silenced != 1 {
 		t.Errorf("strict rule %v, after %d, silenced %d; want rule, 1 and 1", outcomes[1].Rule, after, silenced)
+	}
+}
+
+// TestResistsInUnknown: no verdict makes a function resist in a place that
+// could not be determined.
+func TestResistsInUnknown(t *testing.T) {
+	fact, _ := tested("strict", everyPlace()...)
+	verdicts := append(fact.Places, facts.PlaceVerdict{Place: string(place.Unknown), Resists: true})
+	if resistsIn(verdicts, place.Unknown) {
+		t.Error("a function resists in an unknown place")
+	}
+	if !resistsIn(verdicts, place.AttrUnquoted) {
+		t.Error("the function does not resist in a place where it does")
 	}
 }
 
@@ -252,5 +342,30 @@ func TestInsertMethod(t *testing.T) {
 	want := "class Texto {\npublic static function a($v)\n{\n    return self::b($v);\n}\npublic static function b($v)\n{\n    return trim($v);\n}\n}"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestFragmentsInBody: the place of an output in a file that does not start
+// the page is known only when the run assumes where it is included.
+func TestFragmentsInBody(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "part.php"), []byte(inBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := engine.Finding{RuleID: "php/reflected-xss", Path: "part.php", Line: 1, Column: strings.Index(inBody, "echo") + 1, Params: []int{0}}
+	cand := engine.Candidate{Findings: []engine.Finding{f}}
+	cfg := Config{Root: dir}
+	if got := placeOf(cfg, f); got != place.Unknown {
+		t.Errorf("placeOf = %s, want %s", got, place.Unknown)
+	}
+	if places, unknown := detectPlacesForParam(cfg, cand, 0); len(places) != 0 || unknown != 1 {
+		t.Errorf("places %v, unknown %d; want none and 1", places, unknown)
+	}
+	cfg.FragmentsInBody = true
+	if got := placeOf(cfg, f); got != place.HTMLBody {
+		t.Errorf("with the option: placeOf = %s, want %s", got, place.HTMLBody)
+	}
+	if places, unknown := detectPlacesForParam(cfg, cand, 0); len(places) != 1 || places[0] != place.HTMLBody || unknown != 0 {
+		t.Errorf("with the option: places %v, unknown %d; want the body and 0", places, unknown)
 	}
 }

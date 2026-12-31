@@ -67,6 +67,7 @@ func runCheck(args []string) int {
 	repair := fs.Bool("repair", false, "attempt to repair broken defences")
 	noModel := fs.Bool("no-model", false, "disable language model (use default HTML escaper call)")
 	rounds := fs.Int("rounds", 2, "repair rounds")
+	fragmentsInBody := fs.Bool("fragments-in-body", false, "supone que los archivos que no empiezan la página se incluyen en el texto de la página")
 
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -144,6 +145,8 @@ func runCheck(args []string) int {
 		Repair:  *repair,
 		Rounds:  *rounds,
 		Log:     logFile,
+
+		FragmentsInBody: *fragmentsInBody,
 	}
 
 	result, err := pipeline.Run(ctx, cfg)
@@ -161,9 +164,21 @@ func runCheck(args []string) int {
 		return 2
 	}
 
+	brokenCount := printSummary(os.Stdout, result, projectDir, reportPath)
+
+	// Exit status: 0 = no broken, 1 = some broken, 2 = error
+	if brokenCount > 0 {
+		return 1
+	}
+	return 0
+}
+
+// printSummary writes the summary of a run to w and returns the number of
+// broken functions.
+func printSummary(w io.Writer, result pipeline.Result, projectDir, reportPath string) int {
 	// Count outcomes (matching report logic)
 	var resistCount, brokenCount, fixCount, notRunCount, unplacedCount int
-	var notDefenceCount int
+	var notDefenceCount, stateCount int
 	for _, o := range result.Outcomes {
 		switch o.Status {
 		case "resists":
@@ -173,6 +188,8 @@ func runCheck(args []string) int {
 			if o.Fix != nil && o.Fix.Accepted {
 				fixCount++
 			}
+		case pipeline.StatusNeedsState:
+			stateCount++
 		case "not-a-defence":
 			notDefenceCount++
 		case pipeline.StatusUnplaced:
@@ -187,8 +204,8 @@ func runCheck(args []string) int {
 	projectName := filepath.Base(absPath)
 
 	// Print summary with correct singular/plural
-	fmt.Printf("Proyecto: %s\n", projectName)
-	fmt.Printf("El analizador levantó %d alarmas; tras aplicar las defensas que resisten quedan %d.\n", result.Before, result.After)
+	fmt.Fprintf(w, "Proyecto: %s\n", projectName)
+	fmt.Fprintf(w, "El analizador levantó %d alarmas; tras aplicar las defensas que resisten quedan %d.\n", result.Before, result.After)
 	// Singular/plural for resistCount, brokenCount, fixCount
 	resistStr := "resisten"
 	if resistCount == 1 {
@@ -202,41 +219,41 @@ func runCheck(args []string) int {
 	if fixCount == 1 {
 		fixStr = "tiene un arreglo"
 	}
-	fmt.Printf("Se probaron %d funciones: %d %s, %d %s y %d %s que pasó las mismas pruebas.\n",
+	fmt.Fprintf(w, "Se probaron %d funciones: %d %s, %d %s y %d %s que pasó las mismas pruebas.\n",
 		len(result.Outcomes), resistCount, resistStr, brokenCount, brokenStr, fixCount, fixStr)
 	if unplacedCount == 1 {
-		fmt.Printf("De 1 función no se pudo determinar dónde se escribe su resultado.\n")
+		fmt.Fprintf(w, "De 1 función no se pudo determinar dónde se escribe su resultado.\n")
 	} else if unplacedCount > 1 {
-		fmt.Printf("De %d funciones no se pudo determinar dónde se escribe su resultado.\n", unplacedCount)
+		fmt.Fprintf(w, "De %d funciones no se pudo determinar dónde se escribe su resultado.\n", unplacedCount)
 	}
 	if notDefenceCount == 1 {
-		fmt.Printf("1 función no fue escrita como defensa.\n")
+		fmt.Fprintf(w, "1 función no fue escrita como defensa.\n")
 	} else if notDefenceCount > 1 {
-		fmt.Printf("%d funciones no fueron escritas como defensa.\n", notDefenceCount)
+		fmt.Fprintf(w, "%d funciones no fueron escritas como defensa.\n", notDefenceCount)
+	}
+	if stateCount == 1 {
+		fmt.Fprintf(w, "1 función depende del estado del programa y no se ejecutó.\n")
+	} else if stateCount > 1 {
+		fmt.Fprintf(w, "%d funciones dependen del estado del programa y no se ejecutaron.\n", stateCount)
 	}
 	if notRunCount > 0 {
 		funcStr := "funciones no se pudieron probar"
 		if notRunCount == 1 {
 			funcStr = "función no se pudo probar"
 		}
-		fmt.Printf("%d %s.\n", notRunCount, funcStr)
-	} else {
-		fmt.Printf("Todas las funciones se pudieron probar.\n")
+		fmt.Fprintf(w, "%d %s.\n", notRunCount, funcStr)
+	} else if stateCount == 0 {
+		fmt.Fprintf(w, "Todas las funciones se pudieron probar.\n")
 	}
 	if result.Silenced > 0 {
 		silStr := "alarmas silenciadas, cada una revisada en su lugar"
 		if result.Silenced == 1 {
 			silStr = "alarma silenciada, revisada en su lugar"
 		}
-		fmt.Printf("%d %s.\n", result.Silenced, silStr)
+		fmt.Fprintf(w, "%d %s.\n", result.Silenced, silStr)
 	}
-	fmt.Printf("Informe: %s\n", reportPath)
-
-	// Exit status: 0 = no broken, 1 = some broken, 2 = error
-	if brokenCount > 0 {
-		return 1
-	}
-	return 0
+	fmt.Fprintf(w, "Informe: %s\n", reportPath)
+	return brokenCount
 }
 
 // BuildInfo returns version information from the build.

@@ -14,14 +14,16 @@ func TestHeredocDetection(t *testing.T) {
 	src := `<?php echo <<<EOT
 $x
 EOT; ?>`
-	t.Logf("Source bytes: %v", []byte(src))
-
-	// Test containsHeredoc directly
-	d := &detector{src: []byte(src)}
-	result := d.containsHeredoc(0)
-	t.Logf("containsHeredoc(0) = %v", result)
-	if !result {
-		t.Error("containsHeredoc should return true")
+	block := lexPHP(src, 0)
+	if block.broken {
+		t.Fatal("the block could not be read")
+	}
+	literals := block.literals(block.codeEnd)
+	if len(literals) != 1 || literals[0] != "$x" {
+		t.Errorf("literals = %q, want the text of the heredoc", literals)
+	}
+	if block.end != len(src) {
+		t.Errorf("the block ends at %d, want %d", block.end, len(src))
 	}
 }
 
@@ -45,9 +47,6 @@ EOT; ?>`
 			col++
 		}
 	}
-	result := Detect([]byte(src), line, col)
-	t.Logf("Result: %v", result)
-	if result != Unknown {
-		t.Errorf("Expected Unknown, got %v", result)
-	}
+	// Inside the text of the heredoc there is no statement.
+	checkFragment(t, src, line, col, Unknown)
 }

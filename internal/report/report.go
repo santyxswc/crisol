@@ -23,6 +23,8 @@ var ReasonCodeSpanish = map[string]string{
 	"needs-model":        "se necesita un modelo para rellenar los otros argumentos",
 	"constant-output":    "el resultado es el mismo para toda entrada, la prueba no dice nada",
 	"undefined-function": "función no definida en el proyecto",
+	"needs-class":        "necesita una clase, una constante de clase o una propiedad que la prueba no tiene",
+	"needs-state":        "lee una variable, una clave, una propiedad o una constante que la prueba no tiene",
 	"errors":             "errores durante la ejecución",
 	"unknown-place":      "lugar de uso desconocido",
 	"not-html":           "solo se prueban contextos HTML por ahora",
@@ -58,6 +60,8 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 	// Counts for summary
 	var resistCount, brokenCount, fixAcceptedCount, notRunCount int
 	var brokenOutcomes, resistOutcomes, notRunOutcomes, untoldOutcomes, notDefenceOutcomes, unplacedOutcomes []pipeline.Outcome
+	var stateOutcomes []pipeline.Outcome
+	unplacedCount := 0
 
 	// First, separate untold outcomes (ClassUntold) regardless of status
 	var nonUntoldOutcomes []pipeline.Outcome
@@ -73,6 +77,8 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 				if o.Fix != nil && o.Fix.Accepted {
 					fixAcceptedCount++
 				}
+			case pipeline.StatusUnplaced:
+				unplacedCount++
 			case "not-a-defence", "insufficient", "not-run":
 				notRunCount++
 			}
@@ -94,7 +100,10 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 				fixAcceptedCount++
 			}
 		case pipeline.StatusUnplaced:
+			unplacedCount++
 			unplacedOutcomes = append(unplacedOutcomes, o)
+		case pipeline.StatusNeedsState:
+			stateOutcomes = append(stateOutcomes, o)
 		case "not-a-defence":
 			notRunCount++
 			notDefenceOutcomes = append(notDefenceOutcomes, o)
@@ -125,7 +134,7 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 	if len(untoldOutcomes) > 0 {
 		buf.WriteString(fmt.Sprintf("Además, %d funciones se probaron sin modelo (no se sabe si son defensas). ", len(untoldOutcomes)))
 	}
-	if n := len(unplacedOutcomes); n == 1 {
+	if n := unplacedCount; n == 1 {
 		buf.WriteString("De 1 función no se pudo determinar dónde se escribe su resultado. ")
 	} else if n > 1 {
 		buf.WriteString(fmt.Sprintf("De %d funciones no se pudo determinar dónde se escribe su resultado. ", n))
@@ -134,6 +143,11 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 		buf.WriteString("1 función no fue escrita como defensa. ")
 	} else if n > 1 {
 		buf.WriteString(fmt.Sprintf("%d funciones no fueron escritas como defensa. ", n))
+	}
+	if n := len(stateOutcomes); n == 1 {
+		buf.WriteString("1 función depende del estado del programa y no se ejecutó. ")
+	} else if n > 1 {
+		buf.WriteString(fmt.Sprintf("%d funciones dependen del estado del programa y no se ejecutaron. ", n))
 	}
 	if n := len(notRunOutcomes); n == 1 {
 		buf.WriteString("1 función no se pudo probar. ")
@@ -185,7 +199,7 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 		buf.WriteString("\n")
 		for _, o := range resistOutcomes {
 			if o.Withdrawn != "" {
-				buf.WriteString(fmt.Sprintf("`%s`: regla retirada. Silenciaba una alarma en %s, donde la función no resiste. Sus alarmas se mantienen.\n\n", o.Function, placeLabel(o.Withdrawn)))
+				buf.WriteString(fmt.Sprintf("`%s`: regla retirada. Silenciaba, sola o junto con otras, una alarma en %s. Sus alarmas se mantienen.\n\n", o.Function, withdrawnPlace(o.Withdrawn)))
 			} else if !o.Rule && o.NoRule != "" {
 				buf.WriteString(fmt.Sprintf("`%s` resiste donde se usa hoy, pero no en %s. Una regla la silenciaría en todo el proyecto, así que no se escribe y sus alarmas se mantienen.\n\n", o.Function, placeLabels(o.NoRule)))
 			}
@@ -195,7 +209,7 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 	// Functions with a use in a place that could not be determined.
 	if len(unplacedOutcomes) > 0 {
 		buf.WriteString("## Funciones con un uso en lugar no determinado\n\n")
-		buf.WriteString("El proyecto escribe el resultado de estas funciones en algún punto donde no se pudo determinar el lugar de la página (por ejemplo, HTML armado dentro de cadenas de PHP o en una plantilla). Resisten en los lugares que sí se conocen, pero no en todos los posibles, así que no se concluye nada y sus alarmas se mantienen.\n\n")
+		buf.WriteString("El proyecto escribe el resultado de estas funciones en algún punto donde no se pudo determinar el lugar de la página (por ejemplo, HTML armado dentro de cadenas de PHP o en una plantilla). Resisten en los lugares de uso que sí se conocen, pero ese punto puede ser uno que ninguna prueba cubre, como el comienzo de una dirección o el código de un script, así que no se concluye nada y sus alarmas se mantienen.\n\n")
 		buf.WriteString("| Función | Archivo | Parámetro | Alarmas | Resiste en | Se rompería en |\n")
 		buf.WriteString("|---------|---------|-----------|---------|------------|----------------|\n")
 		for _, o := range unplacedOutcomes {
@@ -211,7 +225,7 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 				}
 			}
 			buf.WriteString(fmt.Sprintf("| %s (%s) | %s:%d-%d | %s | %d | %s | %s |\n",
-				o.Function, classSpanish(o.Description.Class), o.Path, o.StartLine, o.EndLine, paramLabel(o.Param), o.Findings, strings.Join(holds, ", "), strings.Join(breaks, ", ")))
+				o.Function, classSpanish(o.Description.Class), o.Path, o.StartLine, o.EndLine, paramLabel(o.Param), o.Findings, joinOrNone(holds), joinOrNone(breaks)))
 		}
 		buf.WriteString("\n")
 	}
@@ -236,7 +250,7 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 		for _, o := range untoldOutcomes {
 			allResist := true
 			for _, p := range o.Places {
-				if !p.Resists {
+				if !p.Resists && p.Place != "unknown" {
 					allResist = false
 					break
 				}
@@ -264,6 +278,26 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 			buf.WriteString("\n")
 		}
 		buf.WriteString("En este modo no se silencia ninguna alarma.\n\n")
+	}
+
+	// Functions that read values of the program on their own.
+	if len(stateOutcomes) > 0 {
+		buf.WriteString("## Funciones que dependen del estado del programa\n\n")
+		buf.WriteString("Estas funciones leen por su cuenta la configuración del programa o los datos de la petición, así que ejecutarlas solas probaría otra cosa: no se concluye nada y sus alarmas se mantienen.\n\n")
+		buf.WriteString("| Función | Archivo | Parámetro | Alarmas | Lee |\n")
+		buf.WriteString("|---------|---------|-----------|---------|-----|\n")
+		for _, o := range stateOutcomes {
+			reads := make([]string, len(o.State))
+			for i, r := range o.State {
+				reads[i] = "`" + r.What + "`"
+				if r.In != "" {
+					reads[i] += " (en `" + r.In + "`)"
+				}
+			}
+			buf.WriteString(fmt.Sprintf("| %s | %s:%d-%d | %s | %d | %s |\n",
+				o.Function, o.Path, o.StartLine, o.EndLine, paramLabel(o.Param), o.Findings, strings.Join(reads, ", ")))
+		}
+		buf.WriteString("\n")
 	}
 
 	// Lo que no se pudo probar (drop Estado column)
@@ -295,7 +329,11 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 	buf.WriteString("---\n\n")
 	buf.WriteString("> **Nota:** Una defensa que resiste lo hizo frente a estas entradas de prueba en estos lugares; ")
 	buf.WriteString("no significa que resista cualquier entrada. Un arreglo propuesto es una sugerencia que una persona debe revisar ")
-	buf.WriteString("y aplicar; que pase las pruebas no garantiza que sea correcto para todos los casos reales.\n")
+	buf.WriteString("y aplicar; que pase las pruebas no garantiza que sea correcto para todos los casos reales.")
+	if res.FragmentsInBody {
+		buf.WriteString(" Se supuso que los archivos que no empiezan la página se incluyen en el texto de la página.")
+	}
+	buf.WriteString("\n")
 
 	return buf.Bytes()
 }
@@ -319,11 +357,7 @@ func formatBrokenDefence(o pipeline.Outcome) string {
 			continue
 		}
 		if p.Place == "unknown" {
-			if p.Resists {
-				buf.WriteString("- **Lugar en la página:** hay un uso cuyo lugar no se pudo determinar; la función resiste en todos los lugares conocidos\n")
-			} else {
-				buf.WriteString("- **Lugar en la página:** desconocido (no se pudo determinar el contexto); la función no resiste en todos los lugares posibles\n")
-			}
+			buf.WriteString("- **Lugar en la página:** desconocido (no se pudo determinar el contexto); sobre ese uso no se concluye nada\n")
 			continue
 		} else {
 			buf.WriteString(fmt.Sprintf("- **Lugar en la página:** %s\n", placeLabel(p.Place)))
@@ -474,4 +508,22 @@ func placeLabels(codes string) string {
 		parts[i] = placeLabel(strings.TrimSpace(part))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// withdrawnPlace names the place where a rule that was withdrawn silenced an
+// alarm, and why it must not silence it there.
+func withdrawnPlace(code string) string {
+	if code == "unknown" {
+		return "un lugar que no se pudo determinar, donde no se concluye nada"
+	}
+	return placeLabel(code) + ", donde la función no resiste"
+}
+
+// joinOrNone joins the names of a table cell, which says so when there are
+// none.
+func joinOrNone(names []string) string {
+	if len(names) == 0 {
+		return "ninguno de los probados"
+	}
+	return strings.Join(names, ", ")
 }
