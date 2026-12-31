@@ -1,0 +1,15 @@
+candidate            html body       attr "…"        attr '…'        attr unquoted   href "…"        <script> "…"    <script> value  onclick f('…') 
+identity             REFUTED 18/74   REFUTED 7/262   REFUTED 6/262   REFUTED 27/293  REFUTED 25/332  REFUTED 22/907  REFUTED 70/16466 REFUTED 19/1153
+hsc_default          survived        survived        survived        REFUTED 22/22   REFUTED 14/66   REFUTED 5/639   REFUTED 70/16467 REFUTED 10/895 
+H1 clean_input       REFUTED 18/74   REFUTED 7/262   REFUTED 6/262   REFUTED 29/301  REFUTED 25/332  REFUTED 20/278  REFUTED 67/16269 REFUTED 17/529 
+H2 sanitize_html     survived        REFUTED 4/258   REFUTED 5/260   REFUTED 19/287  REFUTED 22/328  REFUTED 9/893   REFUTED 62/16302 REFUTED 17/1150
+H3 escape_attr       survived        REFUTED 7/263   REFUTED 6/262   REFUTED 25/291  REFUTED 21/329  REFUTED 11/895  REFUTED 70/16463 REFUTED 17/1150
+H4 xss_clean         REFUTED 12/67   REFUTED 7/262   REFUTED 6/262   REFUTED 24/290  REFUTED 17/324  REFUTED 16/900  REFUTED 68/16464 REFUTED 19/1153
+H5 purify_text       survived        survived        REFUTED 6/262   REFUTED 24/157  REFUTED 14/66   REFUTED 5/639   REFUTED 70/16464 REFUTED 10/894 
+H6 escape_js         REFUTED 18/74   REFUTED 7/262   REFUTED 6/262   REFUTED 24/24   REFUTED 25/332  REFUTED 15/526  REFUTED 70/16467 REFUTED 13/775 
+H7 js_string         REFUTED 18/72   REFUTED 70/16454 REFUTED 6/261   REFUTED 7/262   REFUTED 70/16454 REFUTED 70/16584 REFUTED 1/1     REFUTED 70/16584
+H8 safe_url          survived        survived        survived        survived        REFUTED 5/5     survived        REFUTED 6/6     survived       
+H9 remove_tags       survived        REFUTED 7/263   REFUTED 6/263   REFUTED 23/293  REFUTED 25/333  REFUTED 11/897  REFUTED 70/16420 REFUTED 19/1155
+C1 h                 survived        survived        survived        REFUTED 22/22   REFUTED 14/66   REFUTED 5/639   REFUTED 70/16467 REFUTED 10/895 
+C3 js_value          survived        REFUTED 70/16584 survived        survived        REFUTED 70/16584 REFUTED 70/16584 survived        REFUTED 70/16584
+C4 slug              survived        survived        survived        survived        survived        survived        REFUTED 63/10878 survived       

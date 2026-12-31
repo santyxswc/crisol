@@ -1,0 +1,117 @@
+# Crisol
+
+Crisol pone a prueba las funciones de limpieza que una aplicación PHP
+escribió por su cuenta. Las ejecuta contra miles de entradas de ataque y
+dice cuáles resisten, cuáles se rompen y con qué entrada exacta. Para las
+rotas propone un arreglo y lo somete a la misma prueba antes de mostrarlo.
+
+Está en desarrollo para la Huawei ICT Competition 2026–2027, categoría
+Innovación. Trabaja sobre [sink-php](https://github.com/santyxswc/sink-php),
+un analizador de flujo de datos para PHP.
+
+## Por qué
+
+Casi toda aplicación PHP con algunos años tiene funciones propias como
+`limpiar()`, `esc()` o `Html::cleanId()`. Un analizador no sabe si
+funcionan: o confía en ellas y deja pasar las que están mal hechas, o no
+confía y llena el reporte de alarmas falsas. Quien mantiene la aplicación
+termina revisando cientos de avisos a mano, o dejando de leerlos.
+
+Una función de limpieza se puede ejecutar. Crisol hace eso en vez de
+opinar: si una entrada rompe la función, la muestra; si ninguna de las
+23 543 la rompe, lo dice y retira las alarmas que dependían de ella.
+
+## Cómo funciona
+
+1. sink-php analiza el proyecto y lista las funciones propias por las que
+   pasó el dato de cada alarma, y por cuál parámetro.
+2. Crisol mira dónde escribe el proyecto el resultado de cada una: cuerpo
+   de la página, atributo entre comillas, texto de un script.
+3. Un modelo de lenguaje lee la función y dice para qué fue escrita y cómo
+   se la llama. No decide si funciona.
+4. La función real se ejecuta en un contenedor sin red contra la batería
+   de ataques, y un oráculo revisa si alguna salida se sale de su lugar.
+5. Si resiste, Crisol escribe una regla para sink-php y sus alarmas dejan
+   de salir. Si se rompe, el modelo propone un arreglo, que pasa por la
+   misma prueba, y se listan los textos normales que cambiarían.
+6. El resultado es un informe de una página, en español.
+
+El modelo propone y la ejecución decide. El modelo nunca descarta una
+alarma y ningún arreglo se aplica solo. El detalle está en
+[docs/diseno.md](docs/diseno.md).
+
+## Ejemplo
+
+[examples/tienda](examples/tienda) es una tienda pequeña con ocho alarmas
+de sink-php. Esto es lo que Crisol dice de ella:
+
+```
+Proyecto: tienda
+El analizador levantó 8 alarmas; tras aplicar las defensas que resisten quedan 4.
+Se probaron 6 funciones: 4 resisten, 1 está rota y 1 tiene un arreglo que pasó las mismas pruebas.
+1 función no fue escrita como defensa.
+Todas las funciones se pudieron probar.
+4 alarmas silenciadas, cada una revisada en su lugar.
+```
+
+| Función | Qué encontró Crisol |
+|---|---|
+| `esc` | Resiste 23 543 entradas en el cuerpo y en atributos entre comillas. Sus dos alarmas dejan de salir. |
+| `etiqueta` | El dato entra por el segundo parámetro y pasa por otras dos funciones del proyecto. Resiste. |
+| `Texto::nombreArchivo` | Método estático que solo deja pasar letras, números, punto y guiones. Resiste en los ocho lugares, incluido un atributo sin comillas. |
+| `Texto::atributo` | Resiste donde se usa hoy, pero no entre comillas simples. No se escribe regla y su alarma se mantiene. |
+| `limpiar` | Rota: `'><svg onload=alert(1)>` se sale de un atributo entre comillas simples. Se propone un arreglo que pasó la misma batería, con la lista de textos normales que cambiarían. |
+| `extension` | No es una defensa. No se concluye nada y su alarma se mantiene. |
+
+El informe completo de esa ejecución está en
+[examples/tienda/informe.md](examples/tienda/informe.md).
+
+## Uso
+
+Hace falta Go 1.27, Docker y sink-php compilado desde su rama `main`: el
+formato `candidates` y las reglas con `declared: true` que Crisol usa
+todavía no están en una versión publicada.
+
+```bash
+go build -o bin/crisol ./cmd/crisol
+
+export CRISOL_LLM_BASE_URL=https://…/v1     # cualquier servicio compatible con la API de OpenAI
+export CRISOL_LLM_MODEL=nombre-del-modelo
+export CRISOL_LLM_API_KEY=…
+
+bin/crisol check -sink-php /ruta/a/sink-php -repair examples/tienda
+```
+
+Opciones de `crisol check`:
+
+| Opción | Qué hace |
+|---|---|
+| `-sink-php` | Ruta del binario de sink-php. |
+| `-image` | Imagen de PHP para el banco de pruebas (por defecto `php:8.2-cli`). |
+| `-out` | Carpeta de resultados (por defecto `.crisol`). |
+| `-repair` | Propone arreglos para las funciones rotas. |
+| `-rounds` | Intentos de arreglo por función (por defecto 2). |
+| `-max` | Límite de funciones a probar. |
+| `-no-model` | Ejecuta sin modelo: prueba y reporta, pero no silencia nada. |
+
+En la carpeta de resultados quedan `informe.md`, `facts.json` (lo
+comprobado, con la huella del código de cada función), `rules/crisol.yaml`
+(las reglas para sink-php) y `crisol.log`.
+
+El código de salida es 0 si no hay defensas rotas, 1 si las hay y 2 si
+hubo un error.
+
+## Qué garantiza y qué no
+
+- «Resiste» significa que ninguna entrada de la batería rompió los lugares
+  probados. No es una demostración para toda entrada.
+- «Rota» viene siempre con la entrada que la rompe, para comprobarlo a mano.
+- Lo que no se pudo probar se dice, y sus alarmas se mantienen.
+- El código del proyecto se ejecuta aislado: sin red, sin privilegios, con
+  el sistema de archivos de solo lectura y recursos limitados.
+
+Los límites actuales están en [docs/diseno.md](docs/diseno.md#límites-conocidos).
+
+## Licencia
+
+Apache-2.0. Ver [LICENSE](LICENSE).

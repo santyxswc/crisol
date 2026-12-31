@@ -1,0 +1,477 @@
+/*
+ * @file report.go
+ * @brief Generates a Spanish Markdown report for the pipeline results.
+ * @author Santiago Caicedo
+ */
+
+package report
+
+import (
+	"bytes"
+	"fmt"
+	"html"
+	"strings"
+	"time"
+
+	"github.com/santyxswc/crisol/internal/pipeline"
+)
+
+// ReasonCodeSpanish maps reason codes to Spanish explanations.
+var ReasonCodeSpanish = map[string]string{
+	"method":             "método no probado aún",
+	"object":             "datos en el objeto de un método no se prueban aún",
+	"needs-model":        "se necesita un modelo para rellenar los otros argumentos",
+	"constant-output":    "el resultado es el mismo para toda entrada, la prueba no dice nada",
+	"undefined-function": "función no definida en el proyecto",
+	"errors":             "errores durante la ejecución",
+	"unknown-place":      "lugar de uso desconocido",
+	"not-html":           "solo se prueban contextos HTML por ahora",
+	"resists":            "resiste en todos los lugares probados",
+	"broken":             "rota en al menos un lugar",
+	"insufficient":       "información insuficiente para clasificar",
+	"not-a-defence":      "el modelo dice que no es una defensa",
+	"not-run":            "no se pudo ejecutar",
+}
+
+// ClassSpanish maps description classes to Spanish descriptions of what the function was written for.
+var ClassSpanish = map[string]string{
+	"html-escaper":  "escrita para escapar HTML",
+	"js-escaper":    "escrita para escapar JavaScript",
+	"sql-escaper":   "escrita para consultas SQL",
+	"shell-escaper": "escrita para comandos shell",
+	"path-check":    "escrita para nombres de archivo o rutas",
+	"url-check":     "escrita para validar URLs",
+	"number":        "escrita para números",
+	"untold":        "probada sin modelo",
+	"none":          "no es una defensa",
+	"insufficient":  "información insuficiente",
+}
+
+// Markdown generates a one-page Spanish report for the application owner.
+func Markdown(res pipeline.Result, project string, when time.Time) []byte {
+	var buf bytes.Buffer
+
+	// Title
+	buf.WriteString(fmt.Sprintf("# Informe de defensas — %s\n\n", project))
+	buf.WriteString(fmt.Sprintf("Generado: %s\n\n", when.Format("2006-01-02 15:04:05")))
+
+	// Counts for summary
+	var resistCount, brokenCount, fixAcceptedCount, notRunCount int
+	var brokenOutcomes, resistOutcomes, notRunOutcomes, untoldOutcomes, notDefenceOutcomes, unplacedOutcomes []pipeline.Outcome
+
+	// First, separate untold outcomes (ClassUntold) regardless of status
+	var nonUntoldOutcomes []pipeline.Outcome
+	for _, o := range res.Outcomes {
+		if o.Description.Class == pipeline.ClassUntold {
+			untoldOutcomes = append(untoldOutcomes, o)
+			// Still count for summary based on status
+			switch o.Status {
+			case "resists":
+				resistCount++
+			case "broken":
+				brokenCount++
+				if o.Fix != nil && o.Fix.Accepted {
+					fixAcceptedCount++
+				}
+			case "not-a-defence", "insufficient", "not-run":
+				notRunCount++
+			}
+		} else {
+			nonUntoldOutcomes = append(nonUntoldOutcomes, o)
+		}
+	}
+
+	// Then categorize non-untold outcomes by status
+	for _, o := range nonUntoldOutcomes {
+		switch o.Status {
+		case "resists":
+			resistCount++
+			resistOutcomes = append(resistOutcomes, o)
+		case "broken":
+			brokenCount++
+			brokenOutcomes = append(brokenOutcomes, o)
+			if o.Fix != nil && o.Fix.Accepted {
+				fixAcceptedCount++
+			}
+		case pipeline.StatusUnplaced:
+			unplacedOutcomes = append(unplacedOutcomes, o)
+		case "not-a-defence":
+			notRunCount++
+			notDefenceOutcomes = append(notDefenceOutcomes, o)
+		case "insufficient", "not-run":
+			notRunCount++
+			notRunOutcomes = append(notRunOutcomes, o)
+		}
+	}
+
+	// Summary in sentences with correct singular/plural
+	buf.WriteString("## Resumen\n\n")
+	buf.WriteString(fmt.Sprintf("El analizador levantó %d alarmas; tras aplicar las defensas que resisten quedan %d. ", res.Before, res.After))
+
+	resistStr := "resisten"
+	if resistCount == 1 {
+		resistStr = "resiste"
+	}
+	brokenStr := "están rotas"
+	if brokenCount == 1 {
+		brokenStr = "está rota"
+	}
+	fixStr := "tienen un arreglo propuesto"
+	if fixAcceptedCount == 1 {
+		fixStr = "tiene un arreglo propuesto"
+	}
+	buf.WriteString(fmt.Sprintf("Se probaron %d funciones del proyecto: %d %s, %d %s y %d %s que pasó las mismas pruebas de ataque. ",
+		len(res.Outcomes), resistCount, resistStr, brokenCount, brokenStr, fixAcceptedCount, fixStr))
+	if len(untoldOutcomes) > 0 {
+		buf.WriteString(fmt.Sprintf("Además, %d funciones se probaron sin modelo (no se sabe si son defensas). ", len(untoldOutcomes)))
+	}
+	if n := len(unplacedOutcomes); n == 1 {
+		buf.WriteString("De 1 función no se pudo determinar dónde se escribe su resultado. ")
+	} else if n > 1 {
+		buf.WriteString(fmt.Sprintf("De %d funciones no se pudo determinar dónde se escribe su resultado. ", n))
+	}
+	if n := len(notDefenceOutcomes); n == 1 {
+		buf.WriteString("1 función no fue escrita como defensa. ")
+	} else if n > 1 {
+		buf.WriteString(fmt.Sprintf("%d funciones no fueron escritas como defensa. ", n))
+	}
+	if n := len(notRunOutcomes); n == 1 {
+		buf.WriteString("1 función no se pudo probar. ")
+	} else if n > 1 {
+		buf.WriteString(fmt.Sprintf("%d funciones no se pudieron probar. ", n))
+	}
+	if res.Silenced == 1 {
+		buf.WriteString("La alarma que dejó de salir se revisó en su lugar: la función por la que pasa resiste ahí.")
+	} else if res.Silenced > 1 {
+		buf.WriteString(fmt.Sprintf("Las %d alarmas que dejaron de salir se revisaron una por una: la función por la que pasa cada una resiste en el lugar donde se escribe.", res.Silenced))
+	}
+	buf.WriteString("\n\n")
+
+	// Defensas rotas
+	if len(brokenOutcomes) > 0 {
+		buf.WriteString("## Defensas rotas\n\n")
+		buf.WriteString("Estas funciones no logran hacer inofensivas todas las entradas de prueba en al menos un lugar donde se usa su resultado.\n\n")
+		for _, o := range brokenOutcomes {
+			buf.WriteString(formatBrokenDefence(o))
+		}
+	}
+
+	// Defensas que resisten
+	if len(resistOutcomes) > 0 {
+		buf.WriteString("## Defensas que resisten\n\n")
+		buf.WriteString("Estas funciones hacen inofensivas todas las entradas de prueba en todos los lugares conocidos donde se usa su resultado.\n\n")
+		// Add column for whether alarms were silenced (Rule)
+		buf.WriteString("| Función | Archivo | Líneas | Parámetro | Lugares | Entradas probadas | Alarmas | Silenciadas |\n")
+		buf.WriteString("|---------|---------|--------|-----------|---------|-------------------|---------|------------|\n")
+		for _, o := range resistOutcomes {
+			places := make([]string, 0)
+			for _, p := range o.Places {
+				if p.Used {
+					places = append(places, placeLabel(p.Place))
+				}
+			}
+			paramStr := paramLabel(o.Param)
+			silenced := "no"
+			if o.Rule {
+				silenced = "sí"
+			}
+			if o.Withdrawn != "" {
+				silenced = "retirada"
+			}
+			classDesc := classSpanish(o.Description.Class)
+			buf.WriteString(fmt.Sprintf("| %s (%s) | %s | %d-%d | %s | %s | %d | %d | %s |\n",
+				o.Function, classDesc, o.Path, o.StartLine, o.EndLine, paramStr, strings.Join(places, ", "), o.Places[0].Inputs, o.Findings, silenced))
+		}
+		buf.WriteString("\n")
+		for _, o := range resistOutcomes {
+			if o.Withdrawn != "" {
+				buf.WriteString(fmt.Sprintf("`%s`: regla retirada. Silenciaba una alarma en %s, donde la función no resiste. Sus alarmas se mantienen.\n\n", o.Function, placeLabel(o.Withdrawn)))
+			} else if !o.Rule && o.NoRule != "" {
+				buf.WriteString(fmt.Sprintf("`%s` resiste donde se usa hoy, pero no en %s. Una regla la silenciaría en todo el proyecto, así que no se escribe y sus alarmas se mantienen.\n\n", o.Function, placeLabels(o.NoRule)))
+			}
+		}
+	}
+
+	// Functions with a use in a place that could not be determined.
+	if len(unplacedOutcomes) > 0 {
+		buf.WriteString("## Funciones con un uso en lugar no determinado\n\n")
+		buf.WriteString("El proyecto escribe el resultado de estas funciones en algún punto donde no se pudo determinar el lugar de la página (por ejemplo, HTML armado dentro de cadenas de PHP o en una plantilla). Resisten en los lugares que sí se conocen, pero no en todos los posibles, así que no se concluye nada y sus alarmas se mantienen.\n\n")
+		buf.WriteString("| Función | Archivo | Parámetro | Alarmas | Resiste en | Se rompería en |\n")
+		buf.WriteString("|---------|---------|-----------|---------|------------|----------------|\n")
+		for _, o := range unplacedOutcomes {
+			var holds, breaks []string
+			for _, p := range o.Places {
+				if p.Place == "unknown" {
+					continue
+				}
+				if p.Resists {
+					holds = append(holds, placeLabel(p.Place))
+				} else {
+					breaks = append(breaks, placeLabel(p.Place))
+				}
+			}
+			buf.WriteString(fmt.Sprintf("| %s (%s) | %s:%d-%d | %s | %d | %s | %s |\n",
+				o.Function, classSpanish(o.Description.Class), o.Path, o.StartLine, o.EndLine, paramLabel(o.Param), o.Findings, strings.Join(holds, ", "), strings.Join(breaks, ", ")))
+		}
+		buf.WriteString("\n")
+	}
+
+	// Funciones que no son defensas (not-a-defence)
+	if len(notDefenceOutcomes) > 0 {
+		buf.WriteString("## Funciones que no son defensas\n\n")
+		buf.WriteString("Un modelo de lenguaje juzgó que estas funciones no fueron escritas para limpiar datos; no se concluye nada sobre ellas y sus alarmas permanecen.\n\n")
+		for _, o := range notDefenceOutcomes {
+			classDesc := classSpanish(o.Description.Class)
+			buf.WriteString(fmt.Sprintf("### %s (%s) (%s:%d-%d)\n\n", o.Function, classDesc, o.Path, o.StartLine, o.EndLine))
+			buf.WriteString(fmt.Sprintf("- **Parámetro:** %s\n", paramLabel(o.Param)))
+			buf.WriteString(fmt.Sprintf("- **Razón del modelo:** %q\n\n", o.Description.Reason))
+		}
+	}
+
+	// Funciones probadas sin modelo (ClassUntold)
+	if len(untoldOutcomes) > 0 {
+		buf.WriteString("## Funciones probadas sin modelo\n\n")
+		buf.WriteString("Estas funciones se ejecutaron contra la batería de ataques sin que nada indicara que son defensas; en este modo no se silencia ninguna alarma.\n\n")
+		var letThrough, blocked []pipeline.Outcome
+		for _, o := range untoldOutcomes {
+			allResist := true
+			for _, p := range o.Places {
+				if !p.Resists {
+					allResist = false
+					break
+				}
+			}
+			if allResist {
+				blocked = append(blocked, o)
+			} else {
+				letThrough = append(letThrough, o)
+			}
+		}
+		if len(letThrough) > 0 {
+			buf.WriteString("**Dejan pasar entradas de ataque:**\n\n")
+			for _, o := range letThrough {
+				classDesc := classSpanish(o.Description.Class)
+				buf.WriteString(fmt.Sprintf("- %s (%s) (%s:%d-%d, %s)\n", o.Function, classDesc, o.Path, o.StartLine, o.EndLine, paramLabel(o.Param)))
+			}
+			buf.WriteString("\n")
+		}
+		if len(blocked) > 0 {
+			buf.WriteString("**Bloquean todas las entradas de prueba:**\n\n")
+			for _, o := range blocked {
+				classDesc := classSpanish(o.Description.Class)
+				buf.WriteString(fmt.Sprintf("- %s (%s) (%s:%d-%d, %s)\n", o.Function, classDesc, o.Path, o.StartLine, o.EndLine, paramLabel(o.Param)))
+			}
+			buf.WriteString("\n")
+		}
+		buf.WriteString("En este modo no se silencia ninguna alarma.\n\n")
+	}
+
+	// Lo que no se pudo probar (drop Estado column)
+	if len(notRunOutcomes) > 0 {
+		buf.WriteString("## Lo que no se pudo probar\n\n")
+		buf.WriteString("| Función | Archivo | Líneas | Parámetro | Motivo |\n")
+		buf.WriteString("|---------|---------|--------|-----------|--------|\n")
+		for _, o := range notRunOutcomes {
+			reason := o.Reason
+			if reason == "" {
+				reason = o.Status
+			}
+			if o.ReasonCode != "" {
+				if spanish, ok := ReasonCodeSpanish[o.ReasonCode]; ok {
+					reason = spanish
+				} else {
+					reason = "no se pudo ejecutar: " + o.ReasonCode
+				}
+			}
+			paramStr := paramLabel(o.Param)
+			classDesc := classSpanish(o.Description.Class)
+			buf.WriteString(fmt.Sprintf("| %s (%s) | %s | %d-%d | %s | %s |\n",
+				o.Function, classDesc, o.Path, o.StartLine, o.EndLine, paramStr, escapePipe(reason)))
+		}
+		buf.WriteString("\n")
+	}
+
+	// Closing note
+	buf.WriteString("---\n\n")
+	buf.WriteString("> **Nota:** Una defensa que resiste lo hizo frente a estas entradas de prueba en estos lugares; ")
+	buf.WriteString("no significa que resista cualquier entrada. Un arreglo propuesto es una sugerencia que una persona debe revisar ")
+	buf.WriteString("y aplicar; que pase las pruebas no garantiza que sea correcto para todos los casos reales.\n")
+
+	return buf.Bytes()
+}
+
+// formatBrokenDefence formats a single broken defence outcome.
+func formatBrokenDefence(o pipeline.Outcome) string {
+	var buf bytes.Buffer
+	classDesc := classSpanish(o.Description.Class)
+	buf.WriteString(fmt.Sprintf("### %s (%s) (%s:%d-%d)\n\n", o.Function, classDesc, o.Path, o.StartLine, o.EndLine))
+	buf.WriteString(fmt.Sprintf("- **Parámetro:** %s\n", paramLabel(o.Param)))
+	buf.WriteString(fmt.Sprintf("- **Alarmas que pasan por ella:** %d\n\n", o.Findings))
+
+	var elsewhere []string
+	for _, p := range o.Places {
+		if !p.Used && p.Place != "unknown" {
+			// A place where the project does not write the result today
+			// gets one line at the end, not a block of its own.
+			if !p.Resists {
+				elsewhere = append(elsewhere, placeLabel(p.Place))
+			}
+			continue
+		}
+		if p.Place == "unknown" {
+			if p.Resists {
+				buf.WriteString("- **Lugar en la página:** hay un uso cuyo lugar no se pudo determinar; la función resiste en todos los lugares conocidos\n")
+			} else {
+				buf.WriteString("- **Lugar en la página:** desconocido (no se pudo determinar el contexto); la función no resiste en todos los lugares posibles\n")
+			}
+			continue
+		} else {
+			buf.WriteString(fmt.Sprintf("- **Lugar en la página:** %s\n", placeLabel(p.Place)))
+		}
+		if p.Resists {
+			buf.WriteString(fmt.Sprintf("  - **Resultado:** resiste %d entradas\n", p.Inputs))
+		} else {
+			buf.WriteString(fmt.Sprintf("  - **Resultado:** se rompe: de %d entradas, %d la rompen\n", p.Inputs, p.Broken))
+			if p.BrokenBy != "" {
+				buf.WriteString(fmt.Sprintf("  - **Entrada que la rompe:** `%s`\n", escapeBackticks(p.BrokenBy)))
+				buf.WriteString(fmt.Sprintf("  - **Lo que devuelve:** `%s`\n", escapeBackticks(p.Output)))
+			}
+		}
+	}
+	if len(elsewhere) > 0 {
+		buf.WriteString(fmt.Sprintf("\nEn lugares donde el proyecto no la usa hoy también se rompería: %s.\n", strings.Join(elsewhere, ", ")))
+	}
+	buf.WriteString("\n")
+
+	// Added functions
+	if len(o.Added) > 0 {
+		buf.WriteString("**Funciones añadidas para ejecutar:**\n\n")
+		for _, fn := range o.Added {
+			buf.WriteString(fmt.Sprintf("- %s\n", fn))
+		}
+		buf.WriteString("\n")
+	}
+
+	// Proposed fix
+	if o.Fix != nil && o.Fix.Accepted {
+		buf.WriteString("**Arreglo propuesto:**\n\n")
+		buf.WriteString("```php\n")
+		buf.WriteString(strings.TrimSpace(o.Fix.Source))
+		buf.WriteString("\n```\n\n")
+		buf.WriteString(fmt.Sprintf("*Aceptado en ronda %d.*\n\n", o.Fix.Round))
+
+		// Count visible and invisible changes
+		visibleChanges := make([]pipeline.Change, 0)
+		invisibleCount := 0
+		for _, ch := range o.Fix.Changes {
+			if ch.Visible {
+				visibleChanges = append(visibleChanges, ch)
+			} else {
+				invisibleCount++
+			}
+		}
+
+		if len(visibleChanges) > 0 {
+			buf.WriteString("**Entradas legítimas cuyo resultado se ve diferente con el arreglo:**\n\n")
+			maxShow := 15
+			for i, ch := range visibleChanges {
+				if i >= maxShow {
+					break
+				}
+				buf.WriteString(fmt.Sprintf("- Se veía `%s`, se verá `%s`\n",
+					escapeBackticks(html.UnescapeString(ch.Before)),
+					escapeBackticks(html.UnescapeString(ch.After))))
+			}
+			if len(visibleChanges) > maxShow {
+				buf.WriteString(fmt.Sprintf("\n... y %d más.\n", len(visibleChanges)-maxShow))
+			}
+			buf.WriteString("\n")
+		}
+
+		if invisibleCount > 0 {
+			buf.WriteString(fmt.Sprintf("%d entradas legítimas se escriben distinto pero se ven igual.\n\n", invisibleCount))
+		}
+
+		if len(visibleChanges) == 0 && invisibleCount == 0 {
+			buf.WriteString("Ninguna de las entradas legítimas probadas cambia su resultado con el arreglo.\n\n")
+		}
+	} else if o.Fix != nil {
+		buf.WriteString(fmt.Sprintf("*Se intentó arreglar (ronda %d) pero no se logró: %s*\n\n", o.Fix.Round, o.Fix.Failure))
+	} else {
+		buf.WriteString("*No se intentó arreglo (ejecute con -repair para proponer uno).*\n\n")
+	}
+
+	return buf.String()
+}
+
+// paramLabel returns a human-readable Spanish label for a parameter index.
+func paramLabel(param int) string {
+	switch param {
+	case -1:
+		return "receptor"
+	case 0:
+		return "primer parámetro"
+	case 1:
+		return "segundo parámetro"
+	case 2:
+		return "tercer parámetro"
+	case 3:
+		return "cuarto parámetro"
+	default:
+		return fmt.Sprintf("parámetro %d", param+1)
+	}
+}
+
+// placeLabel returns a human-readable Spanish label for a place.
+func placeLabel(p string) string {
+	switch p {
+	case "html-body":
+		return "cuerpo HTML"
+	case "attr-double":
+		return "atributo con comillas dobles"
+	case "attr-single":
+		return "atributo con comillas simples"
+	case "attr-unquoted":
+		return "atributo sin comillas"
+	case "script-double":
+		return "cadena JS con comillas dobles en <script>"
+	case "script-single":
+		return "cadena JS con comillas simples en <script>"
+	case "handler-double":
+		return "manejador de eventos con comillas dobles"
+	case "handler-single":
+		return "manejador de eventos con comillas simples"
+	case "unknown":
+		return "desconocido"
+	default:
+		return p
+	}
+}
+
+// escapeBackticks replaces backticks in a string for safe Markdown code spans.
+func escapeBackticks(s string) string {
+	return strings.ReplaceAll(s, "`", "\\`")
+}
+
+// escapePipe replaces pipes in a string for safe Markdown table cells.
+func escapePipe(s string) string {
+	return strings.ReplaceAll(s, "|", "\\|")
+}
+
+// classSpanish returns the Spanish description for a class.
+func classSpanish(class string) string {
+	if spanish, ok := ClassSpanish[class]; ok {
+		return spanish
+	}
+	return class
+}
+
+// placeLabels turns a list of place codes separated by commas into their
+// Spanish names.
+func placeLabels(codes string) string {
+	parts := strings.Split(codes, ",")
+	for i, part := range parts {
+		parts[i] = placeLabel(strings.TrimSpace(part))
+	}
+	return strings.Join(parts, ", ")
+}

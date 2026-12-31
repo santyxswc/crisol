@@ -1,0 +1,248 @@
+/*
+ * @file main.go
+ * @brief Main entry point for the crisol command-line tool.
+ * @author Santiago Caicedo
+ */
+
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"time"
+
+	"github.com/santyxswc/crisol/internal/bench"
+	"github.com/santyxswc/crisol/internal/llm"
+	"github.com/santyxswc/crisol/internal/pipeline"
+	"github.com/santyxswc/crisol/internal/report"
+)
+
+const version = "0.1.0"
+
+func main() {
+	if len(os.Args) < 2 {
+		printUsage()
+		os.Exit(2)
+	}
+
+	cmd := os.Args[1]
+	args := os.Args[2:]
+
+	switch cmd {
+	case "check":
+		os.Exit(runCheck(args))
+	case "version":
+		fmt.Println(version)
+		os.Exit(0)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command: %s\n", cmd)
+		printUsage()
+		os.Exit(2)
+	}
+}
+
+func printUsage() {
+	fmt.Fprintln(os.Stderr, "usage: crisol <command> [flags]")
+	fmt.Fprintln(os.Stderr, "")
+	fmt.Fprintln(os.Stderr, "commands:")
+	fmt.Fprintln(os.Stderr, "  check <project dir>   Scan project, test candidate sanitizers, and report results")
+	fmt.Fprintln(os.Stderr, "  version               Print version")
+	fmt.Fprintln(os.Stderr, "")
+	fmt.Fprintln(os.Stderr, "Run 'crisol check -h' for check flags.")
+}
+
+func runCheck(args []string) int {
+	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+
+	sinkPHP := fs.String("sink-php", "sink-php", "path to sink-php analyzer binary")
+	image := fs.String("image", "php:8.2-cli", "PHP container image for bench runs")
+	outDir := fs.String("out", ".crisol", "output directory for facts, rules, and report")
+	max := fs.Int("max", 0, "maximum candidates to test (0 = all)")
+	repair := fs.Bool("repair", false, "attempt to repair broken defences")
+	noModel := fs.Bool("no-model", false, "disable language model (use default HTML escaper call)")
+	rounds := fs.Int("rounds", 2, "repair rounds")
+
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			fs.SetOutput(os.Stdout)
+			fs.Usage()
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "flag error: %v\n", err)
+		return 2
+	}
+
+	if fs.NArg() != 1 {
+		fmt.Fprintln(os.Stderr, "check requires exactly one argument: <project dir>")
+		fs.SetOutput(os.Stdout)
+		fs.Usage()
+		return 2
+	}
+	projectDir := fs.Arg(0)
+
+	// Ensure project dir exists
+	info, err := os.Stat(projectDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "project dir error: %v\n", err)
+		return 2
+	}
+	if !info.IsDir() {
+		fmt.Fprintf(os.Stderr, "project dir is not a directory\n")
+		return 2
+	}
+
+	// Create output directory
+	if err := os.MkdirAll(*outDir, 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "creating output dir: %v\n", err)
+		return 2
+	}
+
+	// Create log file
+	logPath := filepath.Join(*outDir, "crisol.log")
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "creating log file: %v\n", err)
+		return 2
+	}
+	defer logFile.Close()
+
+	// Create scanner
+	scanner := pipeline.NewScanner(*sinkPHP)
+
+	// Create runner
+	runner := &bench.Docker{
+		Image: *image,
+	}
+
+	// Create model if not disabled
+	var model llm.Chatter
+	if !*noModel {
+		client, err := llm.FromEnv()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "model configuration error: %v\n", err)
+			fmt.Fprintln(os.Stderr, "Set CRISOL_LLM_BASE_URL and CRISOL_LLM_MODEL environment variables, or use -no-model")
+			return 2
+		}
+		model = client
+	}
+
+	// Run pipeline
+	ctx := context.Background()
+	cfg := pipeline.Config{
+		Root:    projectDir,
+		Scanner: scanner,
+		Runner:  runner,
+		Model:   model,
+		OutDir:  *outDir,
+		Max:     *max,
+		Repair:  *repair,
+		Rounds:  *rounds,
+		Log:     logFile,
+	}
+
+	result, err := pipeline.Run(ctx, cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pipeline error: %v\n", err)
+		return 2
+	}
+
+	// Generate report
+	reportPath := filepath.Join(*outDir, "informe.md")
+	projectAbs, _ := filepath.Abs(projectDir)
+	md := report.Markdown(result, filepath.Base(projectAbs), time.Now())
+	if err := os.WriteFile(reportPath, md, 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "writing report: %v\n", err)
+		return 2
+	}
+
+	// Count outcomes (matching report logic)
+	var resistCount, brokenCount, fixCount, notRunCount, unplacedCount int
+	var notDefenceCount int
+	for _, o := range result.Outcomes {
+		switch o.Status {
+		case "resists":
+			resistCount++
+		case "broken":
+			brokenCount++
+			if o.Fix != nil && o.Fix.Accepted {
+				fixCount++
+			}
+		case "not-a-defence":
+			notDefenceCount++
+		case pipeline.StatusUnplaced:
+			unplacedCount++
+		case "insufficient", "not-run":
+			notRunCount++
+		}
+	}
+
+	// Project name from absolute path
+	absPath, _ := filepath.Abs(projectDir)
+	projectName := filepath.Base(absPath)
+
+	// Print summary with correct singular/plural
+	fmt.Printf("Proyecto: %s\n", projectName)
+	fmt.Printf("El analizador levantó %d alarmas; tras aplicar las defensas que resisten quedan %d.\n", result.Before, result.After)
+	// Singular/plural for resistCount, brokenCount, fixCount
+	resistStr := "resisten"
+	if resistCount == 1 {
+		resistStr = "resiste"
+	}
+	brokenStr := "están rotas"
+	if brokenCount == 1 {
+		brokenStr = "está rota"
+	}
+	fixStr := "tienen un arreglo"
+	if fixCount == 1 {
+		fixStr = "tiene un arreglo"
+	}
+	fmt.Printf("Se probaron %d funciones: %d %s, %d %s y %d %s que pasó las mismas pruebas.\n",
+		len(result.Outcomes), resistCount, resistStr, brokenCount, brokenStr, fixCount, fixStr)
+	if unplacedCount == 1 {
+		fmt.Printf("De 1 función no se pudo determinar dónde se escribe su resultado.\n")
+	} else if unplacedCount > 1 {
+		fmt.Printf("De %d funciones no se pudo determinar dónde se escribe su resultado.\n", unplacedCount)
+	}
+	if notDefenceCount == 1 {
+		fmt.Printf("1 función no fue escrita como defensa.\n")
+	} else if notDefenceCount > 1 {
+		fmt.Printf("%d funciones no fueron escritas como defensa.\n", notDefenceCount)
+	}
+	if notRunCount > 0 {
+		funcStr := "funciones no se pudieron probar"
+		if notRunCount == 1 {
+			funcStr = "función no se pudo probar"
+		}
+		fmt.Printf("%d %s.\n", notRunCount, funcStr)
+	} else {
+		fmt.Printf("Todas las funciones se pudieron probar.\n")
+	}
+	if result.Silenced > 0 {
+		silStr := "alarmas silenciadas, cada una revisada en su lugar"
+		if result.Silenced == 1 {
+			silStr = "alarma silenciada, revisada en su lugar"
+		}
+		fmt.Printf("%d %s.\n", result.Silenced, silStr)
+	}
+	fmt.Printf("Informe: %s\n", reportPath)
+
+	// Exit status: 0 = no broken, 1 = some broken, 2 = error
+	if brokenCount > 0 {
+		return 1
+	}
+	return 0
+}
+
+// BuildInfo returns version information from the build.
+func BuildInfo() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		return info.Main.Version
+	}
+	return version
+}

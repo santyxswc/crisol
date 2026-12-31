@@ -1,0 +1,220 @@
+zqxj7
+hello
+world
+search
+invoice
+report
+summary
+blue
+green
+table
+chair
+window
+garden
+river
+mountain
+coffee
+bread
+music
+library
+teacher
+Hello
+WORLD
+CamelCase
+snake_case
+kebab-case
+dot.separated
+UPPER lower
+two words
+three short words
+a
+Z
+ok
+yes
+no
+maybe
+Ana
+Luis
+Marta
+Pedro
+Sofia
+John Smith
+Mary Jane Watson
+Li Wei
+Anna Schmidt
+José
+María
+Peña
+Muñoz
+Núñez
+Íñigo
+Begoña
+Andrés
+Sebastián
+Verónica
+Señor Gómez
+Año nuevo
+Niño pequeño
+Camión rojo
+Pingüino
+Über
+Straße
+François
+Zoë
+Søren
+Łukasz
+Çağlar
+Dvořák
+Renée
+naïve café
+Æther
+Ελλάδα
+Москва
+東京
+한국
+0
+1
+7
+42
+100
+2026
+3.14
+-5
+1,000
+0.001
+12345678901234567890
+007
+1e10
+50%
+2026-12-31
+31/12/2026
+12.31.2026
+2026-01-01 08:30:00
+08:30
+23:59:59
+Mon 31 Dec 2026
+1 January 2027
+Q4 2026
+week 53
+ana@example.org
+john.smith@example.com
+info+news@example.net
+soporte@ejemplo.es
+a.b-c_d@sub.example.org
+https://example.org
+https://example.org/
+http://example.com/path/to/page
+https://example.org/search?q=php
+https://example.org/a?x=1;y=2
+https://sub.example.org:8080/index.php
+example.org/docs
+www.example.com
+ftp://files.example.org/pub/readme.txt
+mailto:ana@example.org
+/var/www/html/index.php
+docs/readme.txt
+image_01.png
+report-final-v2.pdf
+#section-2
+?page=2
+page=2
+a=1
+a/b/c
+~user
+100%
+50% off
+$19.99
+€20
+£5
+#1
+@home
+x*y
+a+b=c
+2+2=4
+a|b
+[draft]
+{id}
+key: value
+a^b
+C++
+C#
+50/50
+e.g.
+i.e.
+etc.
+Hello, world.
+Hello, world!
+How are you?
+Yes; no; maybe.
+Note: this is fine.
+Wait - what?
+First (and only) attempt.
+Really?! Yes!
+One, two, three; four: five.
+The quick brown fox jumps over the lazy dog.
+Se busca: profesor (tiempo parcial) - Madrid.
+¿Cómo estás?
+¡Hola, mundo!
+Fin del año: 31 de diciembre.
+Call me at 555-0100, please.
+Room 12 (second floor); ask for Ana.
+Version 2.0 - released today!
+Total: 3 items, 2 boxes.
+Step 1: read. Step 2: write.
+Is it 5 o clock yet?
+End of line.
+No. Never!
+Price (net): 100; tax: 21.
+A-B-C
+one-two
+well-known fact
+state-of-the-art
+(empty)
+...
+-
+?
+!
+ padded 
+  two leading spaces
+trailing space 
+double  space
+tab-free text
+Tom & Jerry
+5 < 6
+O'Brien
+"quoted"
+6 > 5
+a < b > c
+1<2
+x<y
+a<b>c
+Salt & Pepper & Co.
+R&D
+AT&T
+Fish &amp; Chips
+&copy; 2026
+&
+<
+>
+"
+'
+It's fine
+don't
+rock 'n' roll
+D'Angelo
+l'été
+She said "hi".
+the "best" one
+5' 10"
+'single'
+C:\Users\ana
+back\slash
+a\b
+`code`
+Use <br> for a line break
+I <3 PHP
+if (a < b && c > d)
+x = y ? 'a' : "b"
+Müller & Söhne
+José's café
+<3

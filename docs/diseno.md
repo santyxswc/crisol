@@ -1,0 +1,191 @@
+# Diseño de Crisol
+
+Este documento explica cómo está hecho Crisol y por qué. Lo que ya funciona
+y lo que falta está al final, sin adornos.
+
+## El problema
+
+Un analizador estático sigue los datos que llegan de fuera (un formulario,
+una dirección, una cookie) hasta los puntos donde hacen daño: la página que
+se le devuelve al navegador, una consulta a la base de datos. Cuando en el
+camino hay una función de limpieza que el analizador conoce, como
+`htmlspecialchars`, no avisa. Cuando la función la escribió el propio
+proyecto, el analizador no sabe qué hace y tiene dos salidas, las dos malas:
+
+- **Confiar en ella.** Si la función está mal hecha, la falla queda oculta.
+- **No confiar.** Avisa cada vez que se usa. En proyectos grandes son cientos
+  de alarmas, casi todas falsas, y quien las revisa deja de leerlas.
+
+En las mediciones previas sobre proyectos que el analizador no había visto,
+de 242 alarmas revisadas solo 2 eran fallas reales. El trabajo de separar
+unas de otras hoy lo hace una persona, función por función.
+
+## La idea
+
+Una función de limpieza se puede **ejecutar**. No hace falta opinar sobre
+ella: se le entregan miles de entradas de ataque y se mira qué devuelve.
+Si alguna salida logra salirse del lugar donde el proyecto la escribe, la
+función está rota y hay una entrada concreta que lo demuestra. Si ninguna lo
+logra, la función resistió esa batería en ese lugar.
+
+La regla que ordena todo el diseño es esta:
+
+> El modelo propone, la ejecución decide.
+
+El modelo de lenguaje sirve para lo que la ejecución no puede hacer sola:
+leer una función y decir para qué la escribió su autor, cómo se la llama y,
+si está rota, proponer un arreglo. Nunca descarta una alarma y nunca
+aprueba un arreglo. Las dos cosas las decide una prueba que se puede repetir.
+
+## Las piezas
+
+```
+proyecto PHP
+    │
+    ▼
+ sink-php ──────────► alarmas + funciones del proyecto por las que pasó
+    │                 el dato de cada alarma, y por cuál parámetro
+    ▼
+ lugares de uso ────► dónde escribe el proyecto el resultado: cuerpo de la
+    │                 página, atributo entre comillas, texto de un script…
+    ▼
+ modelo ────────────► para qué es la función y cómo llamarla
+    │
+    ▼
+ banco de pruebas ──► la función real, en un contenedor sin red,
+    │                 contra 23 543 entradas de ataque
+    ▼
+ oráculo ───────────► por cada lugar: ¿alguna salida se sale del lugar?
+    │
+    ├─ resiste ─────► regla para sink-php: sus alarmas dejan de salir
+    └─ se rompe ────► entrada que la rompe + arreglo propuesto y probado
+    ▼
+ segunda pasada de sink-php + informe
+```
+
+### El analizador (sink-php)
+
+Crisol no analiza código: usa [sink-php](https://github.com/santyxswc/sink-php),
+que recibió dos cambios para esto.
+
+- `scan --format candidates` escribe, en JSON, las funciones del proyecto por
+  las que pasó el dato de cada alarma: dónde están declaradas y por cuál
+  parámetro entró el dato. Sin el parámetro la prueba sería engañosa: una
+  función llamada con un argumento de menos puede devolver vacío y parecer
+  segura.
+- En una regla, `declared: true` dice que la entrada habla de una función
+  que el programa declara, y solo del argumento que se nombra. Así Crisol
+  puede decirle al analizador «el primer argumento de `esc` sale limpio» sin
+  tocar lo demás que el analizador ya sabe de esa función.
+
+### Lugares de uso
+
+El mismo texto es inofensivo en un lugar y peligroso en otro. `" onfocus=…`
+no hace nada en el cuerpo de la página y rompe un atributo entre comillas
+dobles. Por eso una función no «es segura»: resiste o no en un lugar.
+
+Crisol reconoce ocho lugares leyendo el HTML alrededor del punto de salida
+con un autómata: cuerpo, atributo entre comillas dobles, entre comillas
+simples y sin comillas, texto de un script entre comillas dobles y simples,
+y manejador de eventos entre comillas dobles y simples. Cuando no puede
+determinar el lugar no lo adivina: lo marca como desconocido.
+
+### El banco de pruebas
+
+La función se ejecuta tal como está en el proyecto, en un contenedor que se
+crea para la prueba y se borra después: sin red, con el sistema de archivos
+de solo lectura, sin privilegios, con usuario sin permisos y con memoria,
+procesador y número de procesos limitados. El código de un proyecto ajeno no
+es de confianza y se trata así.
+
+Si la función llama a otras del proyecto, se cargan desde el código real del
+proyecto. Nada se inventa: si falta algo que no se puede cargar, la función
+queda sin probar y el informe lo dice.
+
+La batería son 23 543 entradas: 75 ataques base, sus variantes de
+codificación y mayúsculas, y cada uno colocado después y antes de
+separadores, detrás de rellenos de distinto largo y en medio de textos
+normales. Lo último importa: una función que corta el texto en un punto, o
+que solo mira el principio, pasa una batería de ataques sueltos y cae con
+uno compuesto.
+
+### El oráculo
+
+Para cada lugar hay una plantilla de HTML. El oráculo mete la salida de la
+función en la plantilla, la analiza como lo haría un navegador y compara el
+esqueleto del documento con el que deja un texto inofensivo. Si aparecen
+etiquetas o atributos nuevos, o el texto se sale de su script, la salida
+rompió el lugar. No busca palabras sospechosas: mira la estructura.
+
+Como la salida de la función no depende del lugar, cada función se revisa
+en los ocho lugares con una sola ejecución.
+
+### Cuándo se silencia una alarma
+
+Una regla silencia la función en todo el proyecto, no solo donde se probó.
+Por eso el listón para escribirla es más alto que «resistió donde se usa»:
+
+1. Resiste en todos los lugares donde el proyecto la usa hoy.
+2. Resiste además en cuerpo, atributo entre comillas dobles y atributo entre
+   comillas simples, se use ahí o no. Es lo mismo que el analizador da por
+   hecho de `htmlspecialchars` con `ENT_QUOTES`.
+3. Si alguno de sus usos está en un lugar desconocido, tiene que resistir en
+   los ocho.
+4. Después de la segunda pasada se revisa cada alarma que dejó de salir.
+   Para el lugar de cada una se vuelve a pasar el analizador solo con las
+   reglas de las funciones que resisten ahí. Si la alarma reaparece, la
+   había silenciado una función que no resiste en ese lugar: esas reglas
+   se retiran y la revisión se repite. Esto cubre también las funciones
+   que se llaman dentro de otras, que el analizador no lista por separado.
+
+Una función que resiste donde se usa pero no llega al listón aparece en el
+informe como tal, y sus alarmas se mantienen.
+
+Sin modelo no se escribe ninguna regla. Sin algo que diga que la función
+fue escrita para limpiar, que una función cualquiera no deje pasar ataques
+no significa nada: una que devuelve siempre lo mismo tampoco los deja pasar.
+
+### El arreglo
+
+Para una función rota, el modelo recibe el código, el lugar y la entrada que
+la rompió, y devuelve la función corregida. El arreglo pasa por el mismo
+banco y el mismo oráculo. Si falla, el modelo recibe la entrada con la que
+falló y lo intenta otra vez, un número fijo de rondas.
+
+Un arreglo que resiste puede cambiar lo que ven los usuarios. Crisol
+compara la función original y la corregida sobre 220 textos normales
+(nombres, direcciones, precios, frases con tildes y signos) y lista los
+que se verían distinto en la página. El arreglo nunca se aplica solo: es
+una propuesta para que una persona la revise.
+
+### Los hechos
+
+Cada resultado queda guardado como un hecho: función, archivo y líneas,
+huella del código, parámetro, cómo se la llamó, veredicto en cada lugar y
+fecha. Si el código de la función cambia, la huella deja de coincidir y el
+hecho ya no vale. Las reglas se generan de los hechos en cada ejecución.
+
+## Lo que el resultado significa
+
+- **Resiste** quiere decir: ninguna de las 23 543 entradas rompió esos
+  lugares. No es una demostración para toda entrada posible.
+- **Rota** quiere decir: hay una entrada concreta, que está en el informe,
+  con la que la salida rompe el lugar. Eso se puede comprobar a mano.
+- **Sin probar** quiere decir exactamente eso. No se concluye nada y las
+  alarmas se mantienen.
+
+## Límites conocidos
+
+- Solo se trabajan las alarmas de inyección en páginas (XSS). Cualquier
+  función escrita para limpiar datos se prueba ahí, también una pensada
+  para SQL o para nombres de archivo, porque ahí está la alarma. Las
+  alarmas de SQL, comandos y rutas todavía no tienen banco.
+- De las clases solo se ejecutan métodos estáticos que se sostienen con
+  otros métodos estáticos de su clase. Los que necesitan un objeto, una
+  constante o una propiedad quedan sin probar.
+- El lugar es la posición en el HTML, no el significado del atributo. Una
+  función que escapa bien no impide un `javascript:` dentro de un `href`.
+- La función se prueba con los demás argumentos que propone el modelo. Una
+  llamada con otros argumentos podría comportarse distinto.
+- Las reglas valen para el código que se analizó. Hay que volver a ejecutar
+  Crisol cuando el proyecto cambia; está pensado para correr en cada cambio.
