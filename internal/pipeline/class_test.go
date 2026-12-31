@@ -30,7 +30,7 @@ func TestRunTestsEveryKindOfDefence(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, "lib.php"), []byte(lib), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			page := "<?php\necho clean_input($_GET['x']);\n"
+			page := "<!doctype html><html><body><?php\necho clean_input($_GET['x']);\n"
 			if err := os.WriteFile(filepath.Join(root, "page.php"), []byte(page), 0o644); err != nil {
 				t.Fatal(err)
 			}

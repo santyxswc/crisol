@@ -35,27 +35,24 @@ func describeInput() DescribeInput {
 		Source:   "function clean_input($value)\n{\n    return $value;\n}",
 		Usage:    "echo clean_input($_GET['q']);",
 		Param:    0,
-		Error:    "",
 	}
 }
 
 // TestDescribe checks parsing and sanitizing of describe answers table-driven.
 func TestDescribe(t *testing.T) {
 	tests := []struct {
-		name        string
-		reply       string
-		chatterErr  error
-		wantClass   string
-		wantCall    string
-		wantPrelude string
-		wantErr     string
+		name       string
+		reply      string
+		chatterErr error
+		wantClass  string
+		wantCall   string
+		wantErr    string
 	}{
 		{
-			name:        "well-formed answer",
-			reply:       `{"class":"html-escaper","call":"clean_input($x)","prelude":"define('X', 1);","reason":"uses htmlspecialchars"}`,
-			wantClass:   "html-escaper",
-			wantCall:    "clean_input($x)",
-			wantPrelude: "define('X', 1);",
+			name:      "well-formed answer",
+			reply:     `{"class":"html-escaper","call":"clean_input($x)","reason":"uses htmlspecialchars"}`,
+			wantClass: "html-escaper",
+			wantCall:  "clean_input($x)",
 		},
 		{
 			name:      "fenced answer",
@@ -140,9 +137,6 @@ func TestDescribe(t *testing.T) {
 			}
 			if tt.wantCall != "" && got.Call != tt.wantCall {
 				t.Errorf("Call = %q, want %q", got.Call, tt.wantCall)
-			}
-			if tt.wantPrelude != "" && got.Prelude != tt.wantPrelude {
-				t.Errorf("Prelude = %q, want %q", got.Prelude, tt.wantPrelude)
 			}
 			if tt.wantClass == "insufficient" && got.Reason == "" {
 				t.Errorf("insufficient answer has no reason")
@@ -293,113 +287,19 @@ func TestDescribeParamValidation(t *testing.T) {
 	}
 }
 
-// TestDescribePreludeValidation tests validation of prelude for forbidden words.
-func TestDescribePreludeValidation(t *testing.T) {
-	tests := []struct {
-		name               string
-		prelude            string
-		wantClass          string
-		wantReasonContains string
-	}{
-		{
-			name:      "valid prelude with define",
-			prelude:   "define('X', 1);",
-			wantClass: "html-escaper",
-		},
-		{
-			name:      "valid prelude with variable assignment",
-			prelude:   "$x = 1;",
-			wantClass: "html-escaper",
-		},
-		{
-			name:      "valid prelude with GLOBALS assignment",
-			prelude:   "$GLOBALS['X'] = 1;",
-			wantClass: "html-escaper",
-		},
-		{
-			name:               "prelude with function declaration rejected",
-			prelude:            "function helper() { return 1; }",
-			wantClass:          "html-escaper",
-			wantReasonContains: "forbidden word \"function\"",
-		},
-		{
-			name:               "prelude with class declaration rejected",
-			prelude:            "class Helper {}",
-			wantClass:          "html-escaper",
-			wantReasonContains: "forbidden word \"class\"",
-		},
-		{
-			name:               "prelude with eval rejected",
-			prelude:            "eval('code');",
-			wantClass:          "html-escaper",
-			wantReasonContains: "forbidden word \"eval\"",
-		},
-		{
-			name:               "prelude with include rejected",
-			prelude:            "include 'file.php';",
-			wantClass:          "html-escaper",
-			wantReasonContains: "forbidden word \"include\"",
-		},
-		{
-			name:               "prelude with require rejected",
-			prelude:            "require 'file.php';",
-			wantClass:          "html-escaper",
-			wantReasonContains: "forbidden word \"require\"",
-		},
-		{
-			name:               "prelude with new rejected",
-			prelude:            "new Foo();",
-			wantClass:          "html-escaper",
-			wantReasonContains: "forbidden word \"new\"",
-		},
-		{
-			name:               "prelude with backtick rejected",
-			prelude:            "`ls`;",
-			wantClass:          "html-escaper",
-			wantReasonContains: "backtick",
-		},
-		{
-			name:               "prelude with interface rejected",
-			prelude:            "interface I {}",
-			wantClass:          "html-escaper",
-			wantReasonContains: "forbidden word \"interface\"",
-		},
-		{
-			name:               "prelude with trait rejected",
-			prelude:            "trait T {}",
-			wantClass:          "html-escaper",
-			wantReasonContains: "forbidden word \"trait\"",
-		},
-		{
-			name:               "prelude with enum rejected",
-			prelude:            "enum E {}",
-			wantClass:          "html-escaper",
-			wantReasonContains: "forbidden word \"enum\"",
-		},
+// TestDescribeIgnoresPrelude: PHP code that an answer carries is not asked
+// for and not read; the rest of the answer counts.
+func TestDescribeIgnoresPrelude(t *testing.T) {
+	c := &fakeChatter{reply: `{"class":"html-escaper","call":"clean_input($x)","prelude":"define('X', 1);","reason":"r"}`}
+	got, err := Describe(context.Background(), c, describeInput())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c := &fakeChatter{reply: `{"class":"html-escaper","call":"clean_input($x)","prelude":"` + tt.prelude + `","reason":"r"}`}
-			got, err := Describe(context.Background(), c, describeInput())
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got.Class != tt.wantClass {
-				t.Errorf("Class = %q, want %q (reason: %q)", got.Class, tt.wantClass, got.Reason)
-			}
-			if tt.wantReasonContains == "" {
-				if got.Prelude != tt.prelude || got.Dropped != "" {
-					t.Errorf("Prelude = %q, Dropped = %q; want the prelude kept", got.Prelude, got.Dropped)
-				}
-				return
-			}
-			// A prelude that is not allowed is dropped, and the function
-			// is still described.
-			if got.Prelude != "" || !strings.Contains(got.Dropped, tt.wantReasonContains) {
-				t.Errorf("Prelude = %q, Dropped = %q; want no prelude and a reason with %q", got.Prelude, got.Dropped, tt.wantReasonContains)
-			}
-		})
+	if want := (Description{Class: "html-escaper", Call: "clean_input($x)", Reason: "r"}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if prompt := c.got[0].Content; strings.Contains(prompt, "prelude") {
+		t.Errorf("the prompt asks for a prelude:\n%s", prompt)
 	}
 }
 

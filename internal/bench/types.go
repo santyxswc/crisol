@@ -10,7 +10,8 @@ import "context"
 
 // Job describes a single benchmark run.
 type Job struct {
-	// Prelude is PHP code without the opening tag, run first: stubs, constants.
+	// Prelude is PHP code without the opening tag, run first: the code of
+	// the project that the function under test needs. Nothing in it is made up.
 	Prelude string
 	// Source is the PHP source of the function under test, without the opening tag.
 	Source string
@@ -32,7 +33,8 @@ type Output struct {
 type Result struct {
 	// Outputs contains one entry per input, in order.
 	Outputs []Output
-	// Fatal is set when the script died before the end.
+	// Fatal is set when the run did not finish: the script died, or its
+	// output stops short.
 	Fatal string
 }
 

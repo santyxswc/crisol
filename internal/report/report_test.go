@@ -423,3 +423,63 @@ func TestParamLabel(t *testing.T) {
 		}
 	}
 }
+
+// TestMarkdown_FragmentsInBody: the closing note says what was assumed about
+// the files that do not start the page, only when it was assumed.
+func TestMarkdown_FragmentsInBody(t *testing.T) {
+	const sentence = "Se supuso que los archivos que no empiezan la página se incluyen en el texto de la página."
+	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, on := range []bool{false, true} {
+		out := string(Markdown(pipeline.Result{FragmentsInBody: on}, "test", when))
+		if got := strings.Contains(out, sentence); got != on {
+			t.Errorf("FragmentsInBody %v: sentence in the report: %v", on, got)
+		}
+	}
+}
+
+// TestMarkdown_Unplaced: a function that resists in every tested place and has
+// a use in an unknown one is listed as not concluded.
+func TestMarkdown_Unplaced(t *testing.T) {
+	outcome := pipeline.Outcome{
+		Function: "esc", Path: "lib.php", StartLine: 2, EndLine: 4, Findings: 1, Status: pipeline.StatusUnplaced,
+		Description: propose.Description{Class: "html-escaper"},
+		Places: []facts.PlaceVerdict{
+			{Place: "html-body", Resists: true, Inputs: 10},
+			{Place: "unknown", Inputs: 10, Used: true},
+		},
+	}
+	out := string(Markdown(pipeline.Result{Outcomes: []pipeline.Outcome{outcome}}, "p", time.Time{}))
+	for _, want := range []string{
+		"De 1 función no se pudo determinar",
+		"no se concluye nada y sus alarmas se mantienen",
+		"| cuerpo HTML | ninguno de los probados |",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report lacks %q:\n%s", want, out)
+		}
+	}
+
+	// Without a model the unknown place does not mean that attacks go through.
+	outcome.Description.Class = pipeline.ClassUntold
+	out = string(Markdown(pipeline.Result{Outcomes: []pipeline.Outcome{outcome}}, "p", time.Time{}))
+	if strings.Contains(out, "Dejan pasar") || !strings.Contains(out, "De 1 función no se pudo determinar") {
+		t.Errorf("the function is listed as one that lets attacks through, or is not counted:\n%s", out)
+	}
+}
+
+// TestMarkdown_Withdrawn: a withdrawn rule names in Spanish the place where it
+// silenced an alarm.
+func TestMarkdown_Withdrawn(t *testing.T) {
+	for code, want := range map[string]string{
+		"unknown":       "una alarma en un lugar que no se pudo determinar, donde no se concluye nada.",
+		"attr-unquoted": "una alarma en atributo sin comillas, donde la función no resiste.",
+	} {
+		out := string(Markdown(pipeline.Result{Outcomes: []pipeline.Outcome{{
+			Function: "esc", Path: "lib.php", Status: "resists", Withdrawn: code,
+			Places: []facts.PlaceVerdict{{Place: "html-body", Resists: true, Used: true}},
+		}}}, "p", time.Time{}))
+		if !strings.Contains(out, want) {
+			t.Errorf("withdrawn in %s: the report lacks %q:\n%s", code, want, out)
+		}
+	}
+}

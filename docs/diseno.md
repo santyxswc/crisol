@@ -90,6 +90,18 @@ simples y sin comillas, texto de un script entre comillas dobles y simples,
 y manejador de eventos entre comillas dobles y simples. Cuando no puede
 determinar el lugar no lo adivina: lo marca como desconocido.
 
+El autómata lee el archivo de arriba abajo, una sola vez. Supone que lo que
+escriben las variables y las llamadas se queda en su lugar, y lee seguidas
+las ramas de una condición. De los bloques de PHP solo mira los textos
+literales: si uno contiene un carácter que podría cambiar el estado de la
+página, como `<` en el cuerpo, de ahí en adelante responde «desconocido».
+Responde lo mismo dentro de comentarios, de estilos y del código de un
+script fuera de sus cadenas, al comienzo de una dirección como la de `href`,
+donde cabría un `javascript:`, y cuando el archivo no empieza la página,
+porque el lugar depende de quién lo incluya. Con `-fragments-in-body` se
+supone que esos archivos se incluyen en el texto de la página, y el informe
+lo dice.
+
 ### El banco de pruebas
 
 La función se ejecuta tal como está en el proyecto, en un contenedor que se
@@ -99,8 +111,31 @@ procesador y número de procesos limitados. El código de un proyecto ajeno no
 es de confianza y se trata así.
 
 Si la función llama a otras del proyecto, se cargan desde el código real del
-proyecto. Nada se inventa: si falta algo que no se puede cargar, la función
-queda sin probar y el informe lo dice.
+proyecto. Nada se inventa, tampoco por parte del modelo: no se le pide código
+para definir constantes ni variables, porque serían valores supuestos, y un
+veredicto que depende de una suposición no es un hecho.
+
+Una prueba a la que le falta una pieza no cuenta. Se toleran hasta un 1 % de
+entradas que terminan en error cuando el error es de la propia función, como
+una excepción que ella lanza. Nunca se tolera el que dice que falta algo: una
+función, un método, una clase, una constante, o una variable, una clave o una
+propiedad que la función lee y la prueba no tiene. Si lo que falta es una
+función, o un método estático de la misma clase, y el proyecto la declara una
+sola vez, se carga y se repite la prueba entera, porque puede que solo algunas
+entradas la llamen. En cualquier otro caso la función queda sin probar y el
+informe lo dice. Los arreglos propuestos se juzgan igual.
+
+Antes de ejecutar nada se lee el código de la función, y de cada una que se
+carga con ella. Si lee por su cuenta el estado del programa (`global`,
+`$GLOBALS`, `$_GET` y las demás variables de la petición, `static::$` o
+`self::$`, `ini_get`, `getenv`, `constant` o `defined`) no se ejecuta: con
+esos valores vacíos se probaría otra función. Aparece aparte en el informe y
+sus alarmas se mantienen.
+
+Cada entrada tiene un límite de tiempo y de largo del resultado, y la salida
+de toda la prueba tiene un tope. El contenedor protege al equipo del código
+que se prueba, pero no protege los resultados de él: un código hecho a
+propósito para falsificarlos corre en el mismo proceso de PHP que la prueba.
 
 La batería son 23 543 entradas: 75 ataques base, sus variantes de
 codificación y mayúsculas, y cada uno colocado después y antes de
@@ -129,14 +164,18 @@ Por eso el listón para escribirla es más alto que «resistió donde se usa»:
 2. Resiste además en cuerpo, atributo entre comillas dobles y atributo entre
    comillas simples, se use ahí o no. Es lo mismo que el analizador da por
    hecho de `htmlspecialchars` con `ENT_QUOTES`.
-3. Si alguno de sus usos está en un lugar desconocido, tiene que resistir en
-   los ocho.
+3. Ninguno de sus usos está en un lugar desconocido. Si alguno lo está, no se
+   concluye nada, aunque resista en los ocho lugares: ese punto puede ser uno
+   que ninguna prueba cubre, como el comienzo de un `href`.
 4. Después de la segunda pasada se revisa cada alarma que dejó de salir.
    Para el lugar de cada una se vuelve a pasar el analizador solo con las
-   reglas de las funciones que resisten ahí. Si la alarma reaparece, la
-   había silenciado una función que no resiste en ese lugar: esas reglas
-   se retiran y la revisión se repite. Esto cubre también las funciones
-   que se llaman dentro de otras, que el analizador no lista por separado.
+   reglas de las funciones que resisten ahí; en un lugar desconocido no
+   resiste ninguna. Si la alarma reaparece, la había silenciado una función
+   que no debía. Para saber cuál, se añaden las demás reglas de una en una:
+   se retiran las que por sí solas la vuelven a callar, y la revisión se
+   repite. Si ninguna la calla sola, sino varias juntas, se retiran todas las
+   que no resisten en ese lugar. Esto cubre también las funciones que se
+   llaman dentro de otras, que el analizador no lista por separado.
 
 Una función que resiste donde se usa pero no llega al listón aparece en el
 informe como tal, y sus alarmas se mantienen.
@@ -183,6 +222,14 @@ hecho ya no vale. Las reglas se generan de los hechos en cada ejecución.
 - De las clases solo se ejecutan métodos estáticos que se sostienen con
   otros métodos estáticos de su clase. Los que necesitan un objeto, una
   constante o una propiedad quedan sin probar.
+- Las funciones que leen la configuración o la petición quedan sin probar,
+  aunque el valor leído no cambie lo que hacen con el dato.
+- Leer una posición que no existe de una lista, como la segunda parte de un
+  texto que no tiene separador, cuenta como pieza que falta, aunque en el
+  programa también faltaría. Esas funciones quedan sin probar.
+- Lo que falta se reconoce por el error de PHP. Si la función atrapa ella
+  misma el error de una función o una clase que no está, la prueba no se
+  entera.
 - El lugar es la posición en el HTML, no el significado del atributo. Una
   función que escapa bien no impide un `javascript:` dentro de un `href`.
 - La función se prueba con los demás argumentos que propone el modelo. Una

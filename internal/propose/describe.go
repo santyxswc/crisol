@@ -33,13 +33,9 @@ var validClasses = []string{
 // Description is the model's proposal about what a function does. It is a
 // proposal only; the test bench decides by running the function.
 type Description struct {
-	Class   string
-	Call    string
-	Prelude string
-	Reason  string
-	// Dropped says why the prelude that the model gave is not used. The
-	// function is then run without it.
-	Dropped string
+	Class  string
+	Call   string
+	Reason string
 }
 
 // DescribeInput carries the data the model needs to describe a function.
@@ -50,16 +46,13 @@ type DescribeInput struct {
 	Usage string
 	// Param is the parameter index (0-based, -1 for receiver) where untrusted data enters.
 	Param int
-	// Error is the error message from running the function alone (empty if it ran).
-	Error string
 }
 
 // descriptionJSON is the wire format the model is asked to produce.
 type descriptionJSON struct {
-	Class   string `json:"class"`
-	Call    string `json:"call"`
-	Prelude string `json:"prelude"`
-	Reason  string `json:"reason"`
+	Class  string `json:"class"`
+	Call   string `json:"call"`
+	Reason string `json:"reason"`
 }
 
 // Describe asks the model to classify the function and returns a sanitized
@@ -76,7 +69,7 @@ func Describe(ctx context.Context, c llm.Chatter, in DescribeInput) (Description
 	if err != nil {
 		return Description{}, err
 	}
-	return sanitizeDescription(d, in.Function, in.Param, in.Error), nil
+	return sanitizeDescription(d, in.Function, in.Param), nil
 }
 
 // describePrompt builds the single-message prompt for the describe call.
@@ -93,18 +86,13 @@ func describePrompt(in DescribeInput) string {
 			ordinal(in.Param), named, ordinal(in.Param))
 	}
 
-	errorInfo := ""
-	if strings.TrimSpace(in.Error) != "" {
-		errorInfo = fmt.Sprintf("\n\nWhen the function was run alone, it produced this error:\n%s\n\nThe prelude you provide may help make the function runnable. The prelude may contain ONLY:\n- define(...) calls\n- Assignments to variables ($name = value)\n- Assignments to $GLOBALS['...'] (plain values)\n\nThe prelude MUST NOT contain:\n- function, class, interface, trait, enum declarations\n- eval, include, require, new\n- Backticks (`)\n\nIf the function calls other project functions, you do NOT need to provide them; they will be added automatically.", in.Error)
-	}
-
 	return fmt.Sprintf(`A PHP project calls this function of its own on data that comes from the request, and writes the result into a page:
 
 %s
 
 The result is used in this statement:%s
 
-%s%s
+%s
 
 Say what the author of the function meant it for. Do not judge whether it works: that is tested separately, by running the function on attack strings, and your opinion on that is not used. A function that tries to clean text and fails is still an escaper.
 
@@ -116,11 +104,10 @@ Answer with one JSON object and nothing else, with these keys:
   "number": turn the value into a number.
   "none": the function has another purpose, such as formatting, translating, looking something up, cutting a part out of a name or building a URL or a tag. It is not a defence.
   "insufficient": the code shown does not let you tell what the function is for or how to call it.
-- "call": a PHP expression that calls the function on the variable $x, for example `+"`%s($x)`"+`. The argument at the position of the untrusted value must be exactly $x, and $x must not appear anywhere else in the call. Give the other arguments the values that the statement above uses, or plain defaults.
-- "prelude": PHP code without the opening tag that the function needs in order to run alone: only define(...) calls and assignments of plain values to variables and to $GLOBALS[...]. Never declare a function or a class in it: the other functions of the project that this one calls are loaded from the project itself. Leave it empty when nothing is needed.
+- "call": a PHP expression that calls the function on the variable $x, for example `+"`%s($x)`"+`. The argument at the position of the untrusted value must be exactly $x, and $x must not appear anywhere else in the call. Give the other arguments the values that the statement above uses, or plain defaults. Write every other argument as a literal or a constant built into PHP: no variable or constant of the program exists where the call is run.
 - "reason": one sentence.
 
-Answer with the JSON object only.`, in.Source, in.Usage, paramDesc, errorInfo, in.Function)
+Answer with the JSON object only.`, in.Source, in.Usage, paramDesc, in.Function)
 }
 
 // ordinal returns the English ordinal of a parameter index that starts at
@@ -187,31 +174,18 @@ func parseDescription(raw string) (descriptionJSON, error) {
 
 // sanitizeDescription enforces the class list and the call shape, rewriting
 // bad answers to Class "insufficient" with an explanatory reason.
-func sanitizeDescription(d descriptionJSON, function string, param int, errorMsg string) Description {
+func sanitizeDescription(d descriptionJSON, function string, param int) Description {
 	class := strings.ToLower(strings.TrimSpace(d.Class))
 	call := strings.TrimSpace(d.Call)
 	// Trim one trailing semicolon if present
 	call = strings.TrimSuffix(call, ";")
 	call = strings.TrimSpace(call)
-	prelude := strings.TrimSpace(d.Prelude)
 	reason := d.Reason
 
 	if !slices.Contains(validClasses, class) {
 		return Description{
 			Class:  "insufficient",
 			Reason: fmt.Sprintf("model returned class %q which is not in the list", d.Class),
-		}
-	}
-
-	// Validate prelude if present
-	// A prelude with anything but plain values is never run. The function
-	// is still tested, without it: what it needs of the project is loaded
-	// from the project, and what is missing shows as an error of the run.
-	dropped := ""
-	if prelude != "" {
-		if rejectReason := validatePrelude(prelude); rejectReason != "" {
-			dropped = rejectReason
-			prelude = ""
 		}
 	}
 
@@ -251,116 +225,10 @@ func sanitizeDescription(d descriptionJSON, function string, param int, errorMsg
 		}
 	}
 	return Description{
-		Class:   class,
-		Call:    call,
-		Prelude: prelude,
-		Reason:  reason,
-		Dropped: dropped,
+		Class:  class,
+		Call:   call,
+		Reason: reason,
 	}
-}
-
-// validatePrelude checks that the prelude contains only allowed constructs.
-// Returns empty string if valid, or a rejection reason.
-func validatePrelude(prelude string) string {
-	// Remove comments and string literals
-	cleaned := removeCommentsAndStrings(prelude)
-	// Check for forbidden words
-	forbidden := []string{"function", "class", "interface", "trait", "enum", "eval", "include", "require", "new"}
-	for _, word := range forbidden {
-		if strings.Contains(strings.ToLower(cleaned), word) {
-			return fmt.Sprintf("prelude contains forbidden word %q", word)
-		}
-	}
-	// Check for backticks
-	if strings.Contains(cleaned, "`") {
-		return "prelude contains backtick"
-	}
-	return ""
-}
-
-// removeCommentsAndStrings removes PHP comments and string literals from source.
-func removeCommentsAndStrings(src string) string {
-	var result strings.Builder
-	i := 0
-	for i < len(src) {
-		ch := src[i]
-		// Single-line comment //
-		if ch == '/' && i+1 < len(src) && src[i+1] == '/' {
-			i += 2
-			for i < len(src) && src[i] != '\n' {
-				i++
-			}
-			continue
-		}
-		// Multi-line comment /* */
-		if ch == '/' && i+1 < len(src) && src[i+1] == '*' {
-			i += 2
-			for i+1 < len(src) {
-				if src[i] == '*' && src[i+1] == '/' {
-					i += 2
-					break
-				}
-				i++
-			}
-			continue
-		}
-		// Hash comment #
-		if ch == '#' {
-			i++
-			for i < len(src) && src[i] != '\n' {
-				i++
-			}
-			continue
-		}
-		// String literals
-		if ch == '"' || ch == '\'' {
-			quote := ch
-			i++
-			for i < len(src) {
-				if src[i] == '\\' {
-					i += 2
-					continue
-				}
-				if src[i] == quote {
-					i++
-					break
-				}
-				i++
-			}
-			continue
-		}
-		// Heredoc/nowdoc <<<
-		if ch == '<' && i+2 < len(src) && src[i+1] == '<' && src[i+2] == '<' {
-			i += 3
-			// Skip heredoc identifier and content until ending marker
-			for i < len(src) && src[i] != '\n' {
-				i++
-			}
-			for i < len(src) {
-				if src[i] == '\n' {
-					// Check if next line is the ending marker
-					lineStart := i + 1
-					lineEnd := lineStart
-					for lineEnd < len(src) && src[lineEnd] != '\n' && src[lineEnd] != ';' {
-						lineEnd++
-					}
-					// Simplified: just skip to next semicolon or end
-					for i < len(src) && src[i] != ';' {
-						i++
-					}
-					if i < len(src) && src[i] == ';' {
-						i++
-					}
-					break
-				}
-				i++
-			}
-			continue
-		}
-		result.WriteByte(ch)
-		i++
-	}
-	return result.String()
 }
 
 // validateCallArg checks that the argument at the parameter position is exactly $x

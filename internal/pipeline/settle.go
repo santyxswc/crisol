@@ -1,7 +1,7 @@
 /*
  * @file settle.go
  * @brief Writes the rules, scans again and withdraws the rules that silenced
- *        an alarm in a place where their function does not resist.
+ *        an alarm in a place where their function is not known to resist.
  * @author Santiago Caicedo
  */
 
@@ -21,14 +21,16 @@ import (
 )
 
 // settle writes the rules of the outcomes that earned one and scans the
-// project again. A rule silences its function wherever the project calls
-// it, also inside another function, where the analyzer did not list it, and
-// also in a place where the function does not resist. So every alarm that
-// the rules silenced is located, and for each place the project is scanned
-// once more with only the rules whose function resists there: an alarm of
-// that place that comes back was silenced by a function that does not
-// resist in it. Those rules are withdrawn and the whole check is repeated.
-// Each round withdraws at least one rule, so the loop ends.
+// project again. A rule silences its function wherever the project calls it,
+// also inside another function, where the analyzer did not list it, and also
+// in a place where the function does not resist. So every alarm that the rules
+// silenced is located, and the rules that silenced one where they must not are
+// withdrawn; see culprits.
+//
+// When it returns, every alarm that is silent stays silent with only the rules
+// whose function resists in the place of that alarm, and no alarm in a place
+// that could not be determined is silent. Each round withdraws at least one
+// rule and the check starts again with the rest, so the loop ends.
 //
 // It returns the number of alarms left and the number silenced.
 func settle(ctx context.Context, cfg Config, all []facts.Fact, rulesDir string, outcomes []Outcome, first []engine.Candidate) (after, silenced int, err error) {
@@ -44,7 +46,7 @@ func settle(ctx context.Context, cfg Config, all []facts.Fact, rulesDir string, 
 		gone := silencedBy(before, report)
 		byPlace := make(map[place.Place][]engine.Finding)
 		for _, f := range gone {
-			p := placeOf(cfg.Root, f)
+			p := placeOf(cfg, f)
 			byPlace[p] = append(byPlace[p], f)
 		}
 		places := make([]place.Place, 0, len(byPlace))
@@ -55,46 +57,84 @@ func settle(ctx context.Context, cfg Config, all []facts.Fact, rulesDir string, 
 
 		withdrawn := false
 		for _, p := range places {
-			var hold []facts.Fact
-			for _, f := range live {
-				if resistsIn(f.Places, p) {
-					hold = append(hold, f)
-				}
-			}
-			if len(hold) == len(live) {
-				continue
-			}
-			sound := false
-			if len(hold) > 0 {
-				check, err := scanWith(ctx, cfg, checkDir, hold)
-				if err != nil {
-					return 0, 0, err
-				}
-				left := xssFindings(check.Candidates)
-				sound = true
-				for _, f := range byPlace[p] {
-					if _, back := left[f.Fingerprint]; back {
-						sound = false
-						break
-					}
-				}
-			}
-			if sound {
-				continue
+			guilty, err := culprits(ctx, cfg, checkDir, live, p, byPlace[p])
+			if err != nil {
+				return 0, 0, err
 			}
 			for i := range outcomes {
-				if outcomes[i].Rule && !resistsIn(outcomes[i].Places, p) {
+				if len(ruled(guilty, outcomes[i:i+1])) > 0 {
 					outcomes[i].Rule = false
 					outcomes[i].Withdrawn = string(p)
 					withdrawn = true
 				}
 			}
-			break
+			if withdrawn {
+				break
+			}
 		}
 		if !withdrawn {
 			return report.Findings, len(gone), nil
 		}
 	}
+}
+
+// culprits returns the facts whose rules silenced an alarm of place p, where
+// their function does not resist. The silent alarms of p are given. The ones
+// that are silent with only the rules that hold in p are well silenced. For
+// the others, each remaining rule is added to those on its own: it is a
+// culprit when one of the alarms goes silent with it.
+//
+// An alarm whose data arrives by several routes may need several of the
+// remaining rules at once. When no rule silences any alarm on its own, all the
+// remaining ones are returned, guilty or not: which of them work together is
+// not looked for, and keeping a guilty one would hide an alarm.
+func culprits(ctx context.Context, cfg Config, dir string, live []facts.Fact, p place.Place, silent []engine.Finding) ([]facts.Fact, error) {
+	var hold, rest []facts.Fact
+	for _, f := range live {
+		if resistsIn(f.Places, p) {
+			hold = append(hold, f)
+		} else {
+			rest = append(rest, f)
+		}
+	}
+	if len(rest) == 0 {
+		return nil, nil
+	}
+	unsound := silent
+	if len(hold) > 0 {
+		report, err := scanWith(ctx, cfg, dir, hold)
+		if err != nil {
+			return nil, err
+		}
+		unsound = nil
+		left := xssFindings(report.Candidates)
+		for _, f := range silent {
+			if _, back := left[f.Fingerprint]; back {
+				unsound = append(unsound, f)
+			}
+		}
+	}
+	if len(unsound) == 0 {
+		return nil, nil
+	}
+	var guilty []facts.Fact
+	for _, f := range rest {
+		report, err := scanWith(ctx, cfg, dir, append(slices.Clone(hold), f))
+		if err != nil {
+			return nil, err
+		}
+		left := xssFindings(report.Candidates)
+		if slices.ContainsFunc(unsound, func(a engine.Finding) bool {
+			_, back := left[a.Fingerprint]
+			return !back
+		}) {
+			guilty = append(guilty, f)
+		}
+	}
+	if len(guilty) == 0 {
+		return rest, nil
+	}
+	return guilty, nil
 }
 
 // scanWith writes the rules of the facts into dir and scans the project
@@ -156,35 +196,29 @@ func ruled(all []facts.Fact, outcomes []Outcome) []facts.Fact {
 
 // placeOf returns the place where the finding writes its data, or
 // place.Unknown when the file cannot be read or the place not determined.
-func placeOf(root string, f engine.Finding) place.Place {
+func placeOf(cfg Config, f engine.Finding) place.Place {
 	path := f.Path
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(root, path)
+		path = filepath.Join(cfg.Root, path)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return place.Unknown
 	}
-	return place.Detect(data, f.Line, f.Column)
+	return place.DetectWith(data, f.Line, f.Column, place.Options{FragmentsInBody: cfg.FragmentsInBody})
 }
 
 // resistsIn reports whether the verdicts say that the function resists in
-// place p. In a place that could not be determined the function must
-// resist in every place that is known.
+// place p. No function resists in a place that could not be determined: it may
+// be one that no test covers.
 func resistsIn(verdicts []facts.PlaceVerdict, p place.Place) bool {
-	found := false
+	if p == place.Unknown {
+		return false
+	}
 	for _, v := range verdicts {
-		if v.Place == string(place.Unknown) {
-			continue
-		}
-		if p == place.Unknown {
-			found = true
-			if !v.Resists {
-				return false
-			}
-		} else if v.Place == string(p) {
+		if v.Place == string(p) {
 			return v.Resists
 		}
 	}
-	return found
+	return false
 }

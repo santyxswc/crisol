@@ -93,6 +93,23 @@ func findPos(s, substr string) (line, col int) {
 	return line, col
 }
 
+// checkFragment checks the place of a position in a source that does not
+// start the document: with the option on, as part of a document, and with the
+// option off, when it is not known.
+func checkFragment(t *testing.T, src string, line, col int, want Place) {
+	t.Helper()
+	if got := DetectWith([]byte(src), line, col, Options{FragmentsInBody: true}); got != want {
+		t.Errorf("DetectWith(%q, %d, %d) = %v, want %v", src, line, col, got, want)
+	}
+	document := "<!doctype html><html><body>\n" + src
+	if got := Detect([]byte(document), line+1, col); got != want {
+		t.Errorf("Detect(%q, %d, %d) = %v, want %v", document, line+1, col, got, want)
+	}
+	if got := Detect([]byte(src), line, col); got != Unknown {
+		t.Errorf("Detect(%q, %d, %d) = %v, want %v", src, line, col, got, Unknown)
+	}
+}
+
 func TestDetect(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -252,10 +269,7 @@ func TestDetect(t *testing.T) {
 					t.Fatalf("target %q not found in source %q", tt.target, tt.src)
 				}
 			}
-			result := Detect([]byte(tt.src), line, col)
-			if result != tt.expected {
-				t.Errorf("Detect(%q, %d, %d) = %v, want %v", tt.src, line, col, result, tt.expected)
-			}
+			checkFragment(t, tt.src, line, col, tt.expected)
 		})
 	}
 }
@@ -311,10 +325,7 @@ func TestDetect_EdgeCases(t *testing.T) {
 			if line == -1 {
 				t.Fatalf("target %q not found in source %q", tt.target, tt.src)
 			}
-			result := Detect([]byte(tt.src), line, col)
-			if result != tt.expected {
-				t.Errorf("Detect(%q, %d, %d) = %v, want %v", tt.src, line, col, result, tt.expected)
-			}
+			checkFragment(t, tt.src, line, col, tt.expected)
 		})
 	}
 }

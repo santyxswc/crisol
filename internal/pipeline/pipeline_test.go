@@ -55,6 +55,7 @@ func (r *sourceRunner) Run(_ context.Context, job bench.Job) (bench.Result, erro
 // fakeModel implements llm.Chatter for testing.
 type fakeModel struct {
 	describeResp  propose.Description
+	prelude       string // PHP code that the answer carries unasked
 	fixResp       string
 	fixErr        error
 	describeCalls int
@@ -67,7 +68,7 @@ func (f *fakeModel) Chat(ctx context.Context, msgs []llm.Message) (string, error
 		d := describeJSON{
 			Class:   f.describeResp.Class,
 			Call:    f.describeResp.Call,
-			Prelude: f.describeResp.Prelude,
+			Prelude: f.prelude,
 			Reason:  f.describeResp.Reason,
 		}
 		data, _ := json.Marshal(d)
@@ -164,10 +165,9 @@ func TestRun_Resists(t *testing.T) {
 
 	model := &fakeModel{
 		describeResp: propose.Description{
-			Class:   "html-escaper",
-			Call:    "clean_input($x)",
-			Prelude: "",
-			Reason:  "escapes HTML",
+			Class:  "html-escaper",
+			Call:   "clean_input($x)",
+			Reason: "escapes HTML",
 		},
 	}
 
@@ -206,7 +206,7 @@ func TestRun_Resists(t *testing.T) {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\necho clean_input($_GET['x']);\n"
+	pageContent := "<!doctype html><html><body><?php\necho clean_input($_GET['x']);\n"
 	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -265,10 +265,9 @@ func TestRun_BrokenInAttrSingle_Repaired(t *testing.T) {
 
 	model := &fakeModel{
 		describeResp: propose.Description{
-			Class:   "html-escaper",
-			Call:    "clean_input($x)",
-			Prelude: "",
-			Reason:  "escapes HTML",
+			Class:  "html-escaper",
+			Call:   "clean_input($x)",
+			Reason: "escapes HTML",
 		},
 		fixResp: `function clean_input($x) {
     return htmlspecialchars($x, ENT_QUOTES);
@@ -284,7 +283,7 @@ func TestRun_BrokenInAttrSingle_Repaired(t *testing.T) {
 					Function: "clean_input",
 					Declared: engine.Declared{Path: "lib.php", StartLine: 2, EndLine: 4},
 					Findings: []engine.Finding{
-						{RuleID: "php/reflected-xss", Path: "page.php", Line: 1, Column: 19, Snippet: "<?= clean_input($_GET['x']) ?>", Params: []int{0}},
+						{RuleID: "php/reflected-xss", Path: "page.php", Line: 2, Column: 19, Snippet: "<?= clean_input($_GET['x']) ?>", Params: []int{0}},
 					},
 				},
 			},
@@ -310,7 +309,7 @@ func TestRun_BrokenInAttrSingle_Repaired(t *testing.T) {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := `<input value='<?= clean_input($_GET['x']) ?>'>`
+	pageContent := "<!doctype html><html><body>\n" + `<input value='<?= clean_input($_GET['x']) ?>'>`
 	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +338,7 @@ func TestRun_BrokenInAttrSingle_Repaired(t *testing.T) {
 func TestRun_Method(t *testing.T) {
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
-		describeResp: propose.Description{Class: "html-escaper", Call: "Helper::clean($x)", Prelude: "", Reason: ""},
+		describeResp: propose.Description{Class: "html-escaper", Call: "Helper::clean($x)", Reason: ""},
 	}
 	scanner := &fakeScanner{
 		report: engine.Report{
@@ -376,7 +375,7 @@ func TestRun_Method(t *testing.T) {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\necho Helper::clean($_GET['x']);\n"
+	pageContent := "<!doctype html><html><body><?php\necho Helper::clean($_GET['x']);\n"
 	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +403,7 @@ func TestRun_Method(t *testing.T) {
 func TestRun_ModelNone(t *testing.T) {
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
-		describeResp: propose.Description{Class: "none", Call: "clean_input($x)", Prelude: "", Reason: "not a sanitizer"},
+		describeResp: propose.Description{Class: "none", Call: "clean_input($x)", Reason: "not a sanitizer"},
 	}
 	scanner := &fakeScanner{
 		report: engine.Report{
@@ -441,7 +440,7 @@ func TestRun_ModelNone(t *testing.T) {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\necho clean_input($_GET['x']);\n"
+	pageContent := "<!doctype html><html><body><?php\necho clean_input($_GET['x']);\n"
 	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +465,7 @@ func TestRun_ModelNone(t *testing.T) {
 func TestRun_UnknownPlace(t *testing.T) {
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
-		describeResp: propose.Description{Class: "html-escaper", Call: "clean_input($x)", Prelude: "", Reason: ""},
+		describeResp: propose.Description{Class: "html-escaper", Call: "clean_input($x)", Reason: ""},
 	}
 	scanner := &fakeScanner{
 		report: engine.Report{
@@ -503,7 +502,7 @@ func TestRun_UnknownPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	heredocContent := `<?php
+	heredocContent := `<!doctype html><html><body><?php
 $template = <<<HTML
 <div>Hello</div>
 HTML;
@@ -555,10 +554,9 @@ func TestRun_MultipleParams(t *testing.T) {
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
 		describeResp: propose.Description{
-			Class:   "html-escaper",
-			Call:    "clean_input($x, $y)",
-			Prelude: "",
-			Reason:  "escapes HTML",
+			Class:  "html-escaper",
+			Call:   "clean_input($x, $y)",
+			Reason: "escapes HTML",
 		},
 	}
 	scanner := &fakeScanner{
@@ -596,7 +594,7 @@ func TestRun_MultipleParams(t *testing.T) {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\necho clean_input($_GET['x'], $_GET['y']);\n"
+	pageContent := "<!doctype html><html><body><?php\necho clean_input($_GET['x'], $_GET['y']);\n"
 	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -625,10 +623,9 @@ func TestRun_ConstantOutput(t *testing.T) {
 	runner := &constantRunner{value: "safe"}
 	model := &fakeModel{
 		describeResp: propose.Description{
-			Class:   "html-escaper",
-			Call:    "clean_input($x)",
-			Prelude: "",
-			Reason:  "returns constant",
+			Class:  "html-escaper",
+			Call:   "clean_input($x)",
+			Reason: "returns constant",
 		},
 	}
 	scanner := &fakeScanner{
@@ -666,7 +663,7 @@ func TestRun_ConstantOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\necho clean_input($_GET['x']);\n"
+	pageContent := "<!doctype html><html><body><?php\necho clean_input($_GET['x']);\n"
 	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -718,10 +715,9 @@ func TestRun_UndefinedFunctionResolved(t *testing.T) {
 	}
 	model := &fakeModel{
 		describeResp: propose.Description{
-			Class:   "html-escaper",
-			Call:    "clean_input($x)",
-			Prelude: "",
-			Reason:  "escapes HTML",
+			Class:  "html-escaper",
+			Call:   "clean_input($x)",
+			Reason: "escapes HTML",
 		},
 	}
 	scanner := &fakeScanner{
@@ -774,7 +770,7 @@ function helper_escape($x) {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\necho clean_input($_GET['x']);\n"
+	pageContent := "<!doctype html><html><body><?php\necho clean_input($_GET['x']);\n"
 	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -807,10 +803,9 @@ func TestRun_UndefinedFunctionNotFound(t *testing.T) {
 	}
 	model := &fakeModel{
 		describeResp: propose.Description{
-			Class:   "html-escaper",
-			Call:    "clean_input($x)",
-			Prelude: "",
-			Reason:  "escapes HTML",
+			Class:  "html-escaper",
+			Call:   "clean_input($x)",
+			Reason: "escapes HTML",
 		},
 	}
 	scanner := &fakeScanner{
@@ -852,7 +847,7 @@ function clean_input($x) {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\necho clean_input($_GET['x']);\n"
+	pageContent := "<!doctype html><html><body><?php\necho clean_input($_GET['x']);\n"
 	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -877,152 +872,57 @@ function clean_input($x) {
 	}
 }
 
-// Test D: Model provides prelude to make function runnable
-func TestRun_ModelProvidesPrelude(t *testing.T) {
-	runCount := 0
-	runner := &fakeRunner{fake: &bench.Fake{Func: func(input string) string {
-		runCount++
-		if runCount <= 3 {
-			// Probe runs fail with undefined constant
-			panic("undefined constant 'ESCAPE_FLAGS'")
+// recordingRunner keeps the jobs that another runner is given.
+type recordingRunner struct {
+	runner bench.Runner
+	jobs   []bench.Job
+}
+
+// Run records the job and passes it on.
+func (r *recordingRunner) Run(ctx context.Context, job bench.Job) (bench.Result, error) {
+	r.jobs = append(r.jobs, job)
+	return r.runner.Run(ctx, job)
+}
+
+// Test D: a function that needs a constant of the program is not run with a
+// value that the model made up, and ends with the message of PHP.
+func TestRun_NeedsConstantOfTheProgram(t *testing.T) {
+	const message = `Undefined constant "ESCAPE_FLAGS"`
+	runner := &recordingRunner{runner: &sourceRunner{needs: "define(", missing: bench.MissingPrefix + message}}
+	o := runOne(t, Config{Runner: runner, Model: &fakeModel{
+		describeResp: propose.Description{Class: "html-escaper", Call: "clean_input($x)", Reason: "needs a constant"},
+		prelude:      "define('ESCAPE_FLAGS', ENT_QUOTES);",
+	}}, "function clean_input($x) {\n    return htmlspecialchars($x, ESCAPE_FLAGS);\n}")
+
+	if o.Status != "not-run" || o.ReasonCode != "needs-state" || o.Reason != message {
+		t.Errorf("status %q, code %q, reason %q; want not-run, needs-state and the message of PHP", o.Status, o.ReasonCode, o.Reason)
+	}
+	for _, job := range runner.jobs {
+		if job.Prelude != "" {
+			t.Errorf("a job was given the prelude %q", job.Prelude)
 		}
-		// Full battery with prelude succeeds
-		return htmlEscapeQuotes(input)
-	}}}
-
-	model := &fakeModel{
-		describeResp: propose.Description{
-			Class:   "html-escaper",
-			Call:    "clean_input($x)",
-			Prelude: "define('ESCAPE_FLAGS', ENT_QUOTES);",
-			Reason:  "needs constant",
-		},
 	}
-	scanner := &fakeScanner{
-		report: engine.Report{
-			Version:  1,
-			Findings: 1,
-			Candidates: []engine.Candidate{
-				{
-					Function: "clean_input",
-					Declared: engine.Declared{Path: "lib.php", StartLine: 2, EndLine: 4},
-					Findings: []engine.Finding{
-						{RuleID: "php/reflected-xss", Path: "page.php", Line: 2, Column: 6, Snippet: "echo clean_input($_GET['x']);", Params: []int{0}},
-					},
-				},
-			},
-		},
-	}
-
-	ctx := context.Background()
-	cfg := Config{
-		Root:    t.TempDir(),
-		Scanner: scanner,
-		Runner:  runner,
-		Model:   model,
-		OutDir:  t.TempDir(),
-		Max:     0,
-		Repair:  false,
-		Rounds:  2,
-		Log:     io.Discard,
-	}
-
-	libPath := filepath.Join(cfg.Root, "lib.php")
-	libContent := `<?php
-function clean_input($x) {
-    return htmlspecialchars($x, ESCAPE_FLAGS);
-}
-`
-	if err := os.WriteFile(libPath, []byte(libContent), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\necho clean_input($_GET['x']);\n"
-	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	res, err := Run(ctx, cfg)
-	if err != nil {
-		t.Fatalf("Run error: %v", err)
-	}
-
-	if len(res.Outcomes) != 1 {
-		t.Fatalf("expected 1 outcome, got %d", len(res.Outcomes))
-	}
-	o := res.Outcomes[0]
-	if o.Status != "resists" {
-		t.Errorf("expected status 'resists', got %q, reason: %s", o.Status, o.Reason)
+	if o.Rule {
+		t.Error("a function that was not run got a rule")
 	}
 }
 
-// Test D: a prelude with forbidden words is dropped and the function is still run
-func TestRun_ModelPreludeRejected(t *testing.T) {
-	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
-	model := &fakeModel{
-		describeResp: propose.Description{
-			Class:   "html-escaper",
-			Call:    "clean_input($x)",
-			Prelude: "function helper() { return 1; }", // Forbidden: function declaration
-			Reason:  "bad prelude",
-		},
-	}
-	scanner := &fakeScanner{
-		report: engine.Report{
-			Version:  1,
-			Findings: 1,
-			Candidates: []engine.Candidate{
-				{
-					Function: "clean_input",
-					Declared: engine.Declared{Path: "lib.php", StartLine: 2, EndLine: 4},
-					Findings: []engine.Finding{
-						{RuleID: "php/reflected-xss", Path: "page.php", Line: 2, Column: 6, Snippet: "echo clean_input($_GET['x']);", Params: []int{0}},
-					},
-				},
-			},
-		},
-	}
+// Test D: PHP code that the model gives unasked is ignored, and the function
+// is run without it.
+func TestRun_ModelPreludeIgnored(t *testing.T) {
+	runner := &recordingRunner{runner: &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}}
+	o := runOne(t, Config{Runner: runner, Model: &fakeModel{
+		describeResp: propose.Description{Class: "html-escaper", Call: "clean_input($x)"},
+		prelude:      "function helper() { return 1; }",
+	}}, "function clean_input($x) {\n    return $x;\n}")
 
-	ctx := context.Background()
-	cfg := Config{
-		Root:    t.TempDir(),
-		Scanner: scanner,
-		Runner:  runner,
-		Model:   model,
-		OutDir:  t.TempDir(),
-		Max:     0,
-		Repair:  false,
-		Rounds:  2,
-		Log:     io.Discard,
-	}
-
-	libPath := filepath.Join(cfg.Root, "lib.php")
-	libContent := "<?php\nfunction clean_input($x) {\n    return $x;\n}\n"
-	if err := os.WriteFile(libPath, []byte(libContent), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\necho clean_input($_GET['x']);\n"
-	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	res, err := Run(ctx, cfg)
-	if err != nil {
-		t.Fatalf("Run error: %v", err)
-	}
-
-	if len(res.Outcomes) != 1 {
-		t.Fatalf("expected 1 outcome, got %d", len(res.Outcomes))
-	}
-	o := res.Outcomes[0]
-	// A prelude that declares a function is dropped, and the function under
-	// test is run without it.
 	if o.Status != "resists" {
 		t.Errorf("status: got %q, want resists; reason: %s", o.Status, o.Reason)
 	}
-	if o.Description.Prelude != "" || !strings.Contains(o.Description.Dropped, "forbidden") {
-		t.Errorf("prelude %q, dropped %q; want no prelude and the reason it was dropped", o.Description.Prelude, o.Description.Dropped)
+	for _, job := range runner.jobs {
+		if job.Prelude != "" {
+			t.Errorf("a job was given the prelude %q", job.Prelude)
+		}
 	}
 }
 
@@ -1032,10 +932,9 @@ func TestRun_StaticMethodResists(t *testing.T) {
 
 	model := &fakeModel{
 		describeResp: propose.Description{
-			Class:   "html-escaper",
-			Call:    "URL::sanitize($x)",
-			Prelude: "",
-			Reason:  "escapes HTML",
+			Class:  "html-escaper",
+			Call:   "URL::sanitize($x)",
+			Reason: "escapes HTML",
 		},
 	}
 
@@ -1081,7 +980,7 @@ class URL {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\necho URL::sanitize($_GET['x']);\n"
+	pageContent := "<!doctype html><html><body><?php\necho URL::sanitize($_GET['x']);\n"
 	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1125,10 +1024,9 @@ func TestRun_NonStaticMethod(t *testing.T) {
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
 		describeResp: propose.Description{
-			Class:   "html-escaper",
-			Call:    "Helper::clean($x)",
-			Prelude: "",
-			Reason:  "escapes HTML",
+			Class:  "html-escaper",
+			Call:   "Helper::clean($x)",
+			Reason: "escapes HTML",
 		},
 	}
 	scanner := &fakeScanner{
@@ -1172,7 +1070,7 @@ class Helper {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\n$h = new Helper(); echo $h->clean($_GET['x']);\n"
+	pageContent := "<!doctype html><html><body><?php\n$h = new Helper(); echo $h->clean($_GET['x']);\n"
 	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1203,10 +1101,9 @@ func TestRun_StaticMethodCallsSelf(t *testing.T) {
 
 	model := &fakeModel{
 		describeResp: propose.Description{
-			Class:   "html-escaper",
-			Call:    "Helper::sanitize($x)",
-			Prelude: "",
-			Reason:  "escapes HTML",
+			Class:  "html-escaper",
+			Call:   "Helper::sanitize($x)",
+			Reason: "escapes HTML",
 		},
 	}
 
@@ -1254,7 +1151,7 @@ class Helper {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\necho Helper::sanitize($_GET['x']);\n"
+	pageContent := "<!doctype html><html><body><?php\necho Helper::sanitize($_GET['x']);\n"
 	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1294,10 +1191,9 @@ func TestRun_StaticMethodNeedsClassConstant(t *testing.T) {
 
 	model := &fakeModel{
 		describeResp: propose.Description{
-			Class:   "html-escaper",
-			Call:    "Helper::sanitize($x)",
-			Prelude: "",
-			Reason:  "escapes HTML",
+			Class:  "html-escaper",
+			Call:   "Helper::sanitize($x)",
+			Reason: "escapes HTML",
 		},
 	}
 
@@ -1342,7 +1238,7 @@ class Helper {
 		t.Fatal(err)
 	}
 	pagePath := filepath.Join(cfg.Root, "page.php")
-	pageContent := "<?php\necho Helper::sanitize($_GET['x']);\n"
+	pageContent := "<!doctype html><html><body><?php\necho Helper::sanitize($_GET['x']);\n"
 	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
 		t.Fatal(err)
 	}

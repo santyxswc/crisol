@@ -92,6 +92,7 @@ Opciones de `crisol check`:
 | `-repair` | Propone arreglos para las funciones rotas. |
 | `-rounds` | Intentos de arreglo por función (por defecto 2). |
 | `-max` | Límite de funciones a probar. |
+| `-fragments-in-body` | Supone que los archivos que no empiezan la página se incluyen en el texto de la página. Sin ella, el lugar de sus salidas es desconocido. |
 | `-no-model` | Ejecuta sin modelo: prueba y reporta, pero no silencia nada. |
 
 En la carpeta de resultados quedan `informe.md`, `facts.json` (lo

@@ -147,6 +147,38 @@ func TestParseNotRunDefaults(t *testing.T) {
 	if result.Outputs[1].Err != "not run" {
 		t.Errorf("output[1].Err = %q, want 'not run'", result.Outputs[1].Err)
 	}
+	if result.Fatal != fatalUnfinished {
+		t.Errorf("Fatal = %q, want %q", result.Fatal, fatalUnfinished)
+	}
+}
+
+// TestParseUnfinished: output that stops before the last line is a run that
+// did not finish, whatever it holds.
+func TestParseUnfinished(t *testing.T) {
+	line := "0\t" + base64.StdEncoding.EncodeToString([]byte("ok")) + "\t\n"
+	for name, stdout := range map[string]string{"empty": "", "cut": line, "noise": "PHP says something\n"} {
+		result, err := Parse([]byte(stdout), 2)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if result.Fatal != fatalUnfinished {
+			t.Errorf("%s: Fatal = %q, want %q", name, result.Fatal, fatalUnfinished)
+		}
+	}
+}
+
+// TestScriptLimits checks that the program bounds each call and each result,
+// and watches what the code reads.
+func TestScriptLimits(t *testing.T) {
+	script := Script(Job{Call: "f($x)", Inputs: []string{"a"}})
+	for _, want := range []string{"set_time_limit(10)", "> 1048576", "result too long", "set_error_handler", MissingPrefix} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the script lacks %q", want)
+		}
+	}
+	if strings.Contains(script, "@SECONDS@") || strings.Contains(script, "@MISSING@") || strings.Contains(script, "@MAXRESULT@") {
+		t.Error("the script keeps a placeholder")
+	}
 }
 
 func TestScriptNonStringResult(t *testing.T) {

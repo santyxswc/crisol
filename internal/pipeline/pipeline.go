@@ -64,6 +64,10 @@ type Config struct {
 	Repair  bool         // whether to attempt repairs
 	Rounds  int          // repair rounds per candidate
 	Log     io.Writer    // optional log destination
+
+	// FragmentsInBody takes the files that do not start the page to be
+	// included in its text. Without it their places of use are unknown.
+	FragmentsInBody bool
 }
 
 // Outcome records the result of processing one candidate parameter.
@@ -80,7 +84,8 @@ type Outcome struct {
 	Description propose.Description  // model's description of the function
 	Places      []facts.PlaceVerdict // verdict for each HTML place
 	Fix         *Fix                 // repair attempt result, if any
-	Added       []string             // extra functions/methods added during probing
+	Added       []string             // functions and methods of the project added to run it
+	State       []StateRead          // values of the program that it reads, when the status is needs-state
 	Rule        bool                 // whether a rule was written for this outcome
 	NoRule      string               // missing places preventing rule creation
 	Withdrawn   string               // reason a previously written rule was withdrawn
@@ -88,7 +93,7 @@ type Outcome struct {
 
 // Fix records the result of a repair attempt.
 type Fix struct {
-	Source   string   // fixed source code (the method body)
+	Source   string   // fixed source code of the function or method
 	Round    int      // round in which the fix was accepted
 	Accepted bool     // whether the fix passed all checks
 	Changes  []Change // benign input changes caused by the fix
@@ -112,6 +117,9 @@ type Result struct {
 	RulesFile string    // path to the generated rules file
 	FactsFile string    // path to the saved facts file
 	Silenced  int       // findings silenced by generated rules
+
+	// FragmentsInBody repeats the setting of the run, for the report.
+	FragmentsInBody bool
 }
 
 // Run executes the full pipeline: scan, filter, test, optionally repair, and emit rules.
@@ -153,7 +161,7 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 	}
 	rulesDir := filepath.Join(cfg.OutDir, "rules")
 	rulesFile := filepath.Join(rulesDir, "crisol.yaml")
-	finalAfter, silenced, err := settle(ctx, cfg, store.Facts, rulesDir, outcomes, candidates)
+	finalAfter, silenced, err := settle(ctx, cfg, store.Facts, rulesDir, outcomes, report.Candidates)
 	if err != nil {
 		return Result{}, err
 	}
@@ -164,6 +172,8 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 		RulesFile: rulesFile,
 		FactsFile: factsFile,
 		Silenced:  silenced,
+
+		FragmentsInBody: cfg.FragmentsInBody,
 	}, nil
 }
 
@@ -205,25 +215,39 @@ func collectParams(cand engine.Candidate) []int {
 
 // subject represents a function or method under test.
 type subject struct {
-	name        string // callable name (e.g., "foo" or "Class::method")
-	code        string // source code to send to the bench (wrapped for methods)
-	method      bool   // whether this is a method
-	originalSrc string // unwrapped original source
-	callName    string // name used in Call field (same as name)
-	wrapped     bool   // whether code is a wrapped class
+	name        string   // callable name (e.g., "foo" or "Class::method")
+	code        string   // source code to send to the bench (wrapped for methods)
+	method      bool     // whether this is a method
+	originalSrc string   // unwrapped original source
+	callName    string   // name used in Call field (same as name)
+	wrapped     bool     // whether code is a wrapped class
+	class       string   // short name of the class of a method
+	prelude     string   // code of the project functions that the code calls
+	methods     []string // methods of the class added to the wrapped code
+	added       []string // names of the functions and methods added
 }
 
-// modelSource returns the source code to use for the benchmark.
-func (s subject) modelSource() string {
-	return s.code
-}
-
-// applyFix applies a fixed method body to the wrapped source.
+// applyFix returns the code to run for a fixed function. The fix of a method
+// takes the place of the original in its class, next to the added methods.
 func (s subject) applyFix(fixed string) string {
 	if !s.wrapped {
 		return fixed
 	}
-	return replaceMethodInWrapped(s.code, fixed)
+	code := insertMethod(wrapMethodInClass(s.class, "", ""), strings.TrimSpace(fixed))
+	for _, method := range s.methods {
+		code = insertMethod(code, method)
+	}
+	return code
+}
+
+// declaredName returns the name in the declaration of the function or method,
+// without its class or namespace.
+func (s subject) declaredName() string {
+	name := s.name[strings.LastIndex(s.name, `\`)+1:]
+	if i := strings.LastIndex(name, "::"); i >= 0 {
+		name = name[i+len("::"):]
+	}
+	return name
 }
 
 // sourceHash returns a hash of the original source for fact identity.
@@ -255,6 +279,11 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 	if early != nil {
 		return *early
 	}
+	if reads := stateReads(subj.originalSrc, ""); len(reads) > 0 {
+		o := newOutcome(cand, param, findings)
+		needsState(reads).apply(&o)
+		return o
+	}
 	places, unknownCount, desc, added, early := detectPlacesAndDescribe(ctx, cfg, cand, param, &subj, depIdx, findings)
 	if early != nil {
 		return *early
@@ -262,7 +291,7 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 	if early := validateDescriptionClass(desc, cand, param, findings, places, unknownCount, added); early != nil {
 		return *early
 	}
-	result, early := runFullBattery(ctx, cfg, subj, desc, cand, param, findings, added)
+	result, early := runFullBattery(ctx, cfg, &subj, depIdx, desc, cand, param, findings)
 	if early != nil {
 		return *early
 	}
@@ -281,12 +310,12 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 		ReasonCode:  reasonCodeFromVerdicts(placeVerdicts),
 		Description: desc,
 		Places:      placeVerdicts,
-		Added:       added,
+		Added:       subj.added,
 		Rule:        ruleWritten,
 		NoRule:      noRule,
 	}
 	if cfg.Repair && cfg.Model != nil && status == "broken" && len(places) > 0 {
-		outcome.Fix = attemptRepair(ctx, cfg, cand, subj, desc, places, result.Outputs)
+		outcome.Fix = attemptRepair(ctx, cfg, cand, subj, depIdx, desc, places, result.Outputs)
 	}
 	return outcome
 }
@@ -338,6 +367,7 @@ func resolveSubject(ctx context.Context, cfg Config, cand engine.Candidate, para
 			originalSrc: source,
 			callName:    callName,
 			wrapped:     true,
+			class:       shortClassName,
 		}, nil
 	}
 	return subject{
@@ -360,7 +390,7 @@ func detectPlacesAndDescribe(
 	depIdx *deps.Idx,
 	findings int,
 ) ([]place.Place, int, propose.Description, []string, *Outcome) {
-	places, unknownCount := detectPlacesForParam(cfg.Root, cand, param)
+	places, unknownCount := detectPlacesForParam(cfg, cand, param)
 	if len(places) == 0 && unknownCount == 0 {
 		o := newOutcome(cand, param, findings)
 		o.Status = "not-run"
@@ -369,32 +399,22 @@ func detectPlacesAndDescribe(
 		return nil, 0, propose.Description{}, nil, &o
 	}
 	var desc propose.Description
-	var added []string
 	if cfg.Model != nil {
 		usage := firstXSSUsageForParam(cand, param)
-		probeResult, probeErr, probeAdded := probeWithDeps(ctx, cfg, &subj.code, subj.name, param, depIdx, cfg.Model, usage)
-		added = probeAdded
-		if probeErr != nil {
-			reasonCode := "undefined-function"
-			errMsg := probeErr.Error()
-			if strings.Contains(errMsg, "Undefined class constant") || strings.Contains(errMsg, "Access to undeclared static property") {
-				reasonCode = "needs-class"
-			}
+		probed, stop := probeWithDeps(ctx, cfg, subj, param, depIdx, usage)
+		if stop != nil {
 			o := newOutcome(cand, param, findings)
-			o.Status = "not-run"
-			o.Reason = probeErr.Error()
-			o.ReasonCode = reasonCode
-			o.Description = desc
-			o.Added = added
+			stop.apply(&o)
+			o.Description = probed
+			o.Added = subj.added
 			return nil, 0, propose.Description{}, nil, &o
 		}
-		desc = probeResult
+		desc = probed
 	} else if param == 0 {
 		desc = propose.Description{
-			Class:   ClassUntold,
-			Call:    fmt.Sprintf("%s($x)", subj.name),
-			Prelude: "",
-			Reason:  "no model configured: the function is tested, and nothing says it is meant as a defence",
+			Class:  ClassUntold,
+			Call:   fmt.Sprintf("%s($x)", subj.name),
+			Reason: "no model configured: the function is tested, and nothing says it is meant as a defence",
 		}
 	} else {
 		o := newOutcome(cand, param, findings)
@@ -403,7 +423,7 @@ func detectPlacesAndDescribe(
 		o.ReasonCode = "needs-model"
 		return nil, 0, propose.Description{}, nil, &o
 	}
-	return places, unknownCount, desc, added, nil
+	return places, unknownCount, desc, subj.added, nil
 }
 
 // validateDescriptionClass checks the description class and returns an early outcome if it disqualifies the candidate.
@@ -452,75 +472,32 @@ func validateDescriptionClass(
 }
 
 // runFullBattery executes the full attack battery and validates the results.
+// The pieces that only some inputs ask for are added here.
 func runFullBattery(
 	ctx context.Context,
 	cfg Config,
-	subj subject,
+	subj *subject,
+	depIdx *deps.Idx,
 	desc propose.Description,
 	cand engine.Candidate,
 	param, findings int,
-	added []string,
 ) (bench.Result, *Outcome) {
-	job := bench.Job{
-		Prelude: desc.Prelude,
-		Source:  subj.modelSource(),
-		Call:    desc.Call,
-		Inputs:  attack.Battery(),
+	result, stop, err := runWithPieces(ctx, cfg, depIdx, subj, desc.Call, attack.Battery())
+	switch {
+	case err != nil:
+		stop = notRun("errors", fmt.Sprintf("bench run error: %v", err))
+	case stop != nil:
+	case result.Fatal != "":
+		stop = notRun("errors", "fatal error: "+result.Fatal)
+	case tooManyErrors(result.Outputs) != "":
+		stop = notRun("errors", tooManyErrors(result.Outputs))
 	}
-	result, err := cfg.Runner.Run(ctx, job)
-	if err != nil {
-		return bench.Result{}, &Outcome{
-			Function:    cand.Function,
-			Path:        cand.Declared.Path,
-			StartLine:   cand.Declared.StartLine,
-			EndLine:     cand.Declared.EndLine,
-			Findings:    findings,
-			Param:       param,
-			Status:      "not-run",
-			Reason:      fmt.Sprintf("bench run error: %v", err),
-			ReasonCode:  "errors",
-			Description: desc,
-			Added:       added,
-		}
-	}
-	if result.Fatal != "" {
-		return bench.Result{}, &Outcome{
-			Function:    cand.Function,
-			Path:        cand.Declared.Path,
-			StartLine:   cand.Declared.StartLine,
-			EndLine:     cand.Declared.EndLine,
-			Findings:    findings,
-			Param:       param,
-			Status:      "not-run",
-			Reason:      "fatal error: " + result.Fatal,
-			ReasonCode:  "errors",
-			Description: desc,
-			Added:       added,
-		}
-	}
-	errorCount := 0
-	for _, o := range result.Outputs {
-		if o.Err != "" {
-			errorCount++
-		}
-	}
-	if errorCount*100 > len(result.Outputs) {
-		return bench.Result{}, &Outcome{
-			Function:  cand.Function,
-			Path:      cand.Declared.Path,
-			StartLine: cand.Declared.StartLine,
-			EndLine:   cand.Declared.EndLine,
-			Findings:  findings,
-			Param:     param,
-			Status:    "not-run",
-			Reason: fmt.Sprintf(
-				"more than 1%% of outputs had errors (%d/%d), the first one: %s",
-				errorCount, len(result.Outputs), firstError(result.Outputs),
-			),
-			ReasonCode:  "errors",
-			Description: desc,
-			Added:       added,
-		}
+	if stop != nil {
+		o := newOutcome(cand, param, findings)
+		stop.apply(&o)
+		o.Description = desc
+		o.Added = subj.added
+		return bench.Result{}, &o
 	}
 	var firstVal string
 	constantOutput, hasSuccess := true, false
@@ -547,10 +524,28 @@ func runFullBattery(
 			Reason:      "the result is the same for every input, so the test says nothing about what the function does to the data",
 			ReasonCode:  "constant-output",
 			Description: desc,
-			Added:       added,
+			Added:       subj.added,
 		}
 	}
 	return result, nil
+}
+
+// tooManyErrors says why the outputs cannot be judged when more than 1% of
+// them are errors of the function, and "" otherwise.
+func tooManyErrors(outputs []bench.Output) string {
+	errorCount := 0
+	for _, o := range outputs {
+		if o.Err != "" {
+			errorCount++
+		}
+	}
+	if errorCount*100 <= len(outputs) {
+		return ""
+	}
+	return fmt.Sprintf(
+		"more than 1%% of outputs had errors (%d/%d), the first one: %s",
+		errorCount, len(outputs), firstError(outputs),
+	)
 }
 
 // recordFactAndRule stores a fact and decides whether to write a rule.
@@ -635,7 +630,7 @@ func firstXSSUsage(cand engine.Candidate) string {
 }
 
 // detectPlacesForParam finds the HTML places where the parameter is used.
-func detectPlacesForParam(root string, cand engine.Candidate, param int) ([]place.Place, int) {
+func detectPlacesForParam(cfg Config, cand engine.Candidate, param int) ([]place.Place, int) {
 	placeSet, unknownCount, seen := make(map[place.Place]struct{}), 0, make(map[string]struct{})
 	for _, f := range cand.Findings {
 		if !strings.Contains(strings.ToLower(f.RuleID), "xss") {
@@ -658,14 +653,14 @@ func detectPlacesForParam(root string, cand engine.Candidate, param int) ([]plac
 		seen[key] = struct{}{}
 		path := f.Path
 		if !filepath.IsAbs(path) {
-			path = filepath.Join(root, path)
+			path = filepath.Join(cfg.Root, path)
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			unknownCount++
 			continue
 		}
-		p := place.Detect(data, f.Line, f.Column)
+		p := place.DetectWith(data, f.Line, f.Column, place.Options{FragmentsInBody: cfg.FragmentsInBody})
 		if p == place.Unknown {
 			unknownCount++
 		} else {
@@ -682,186 +677,45 @@ func detectPlacesForParam(root string, cand engine.Candidate, param int) ([]plac
 	return places, unknownCount
 }
 
-// probeWithDeps asks the model for a description and resolves missing dependencies.
+// probeWithDeps asks the model for a description and runs the call on a few
+// inputs, to add the missing pieces before the full run.
 func probeWithDeps(
 	ctx context.Context,
 	cfg Config,
-	source *string,
-	function string,
+	subj *subject,
 	param int,
 	depIdx *deps.Idx,
-	model llm.Chatter,
 	usage string,
-) (propose.Description, error, []string) {
-	var added []string
-	var desc propose.Description
-	var currentClass string
-	if strings.Contains(function, "::") {
-		parts := strings.Split(function, "::")
-		if len(parts) == 2 {
-			currentClass = parts[0]
-			if idx := strings.LastIndex(currentClass, "\\"); idx >= 0 {
-				currentClass = currentClass[idx+1:]
-			}
-		}
-	}
-	if model != nil {
-		d, err := propose.Describe(ctx, model, propose.DescribeInput{
-			Function: function,
-			Source:   *source,
-			Usage:    usage,
-			Param:    param,
-			Error:    "",
-		})
-		if err != nil {
-			return propose.Description{}, err, added
-		}
-		desc = d
-	} else if param == 0 {
-		desc = propose.Description{
-			Class:   ClassUntold,
-			Call:    fmt.Sprintf("%s($x)", function),
-			Prelude: "",
-			Reason:  "no model configured: the function is tested, and nothing says it is meant as a defence",
-		}
-	} else {
-		return propose.Description{}, fmt.Errorf("a model is needed to fill the other arguments"), added
+) (propose.Description, *halt) {
+	desc, err := propose.Describe(ctx, cfg.Model, propose.DescribeInput{
+		Function: subj.name,
+		Source:   subj.code,
+		Usage:    usage,
+		Param:    param,
+	})
+	if err != nil {
+		return propose.Description{}, notRun("errors", err.Error())
 	}
 	if desc.Call == "" || desc.Class == "none" || desc.Class == "insufficient" {
-		return desc, nil, added
+		return desc, nil
 	}
-	probeInputs := attack.Battery()[:3]
-	for len(added) <= maxAdded {
-		result, err := cfg.Runner.Run(ctx, bench.Job{
-			Prelude: desc.Prelude,
-			Source:  *source,
-			Call:    desc.Call,
-			Inputs:  probeInputs,
-		})
-		if err != nil {
-			return propose.Description{}, fmt.Errorf("bench run error: %w", err), added
-		}
-		missing, missingType := undefinedFunctionOrMethod(result)
-		if missing == "" {
-			return desc, nil, added
-		}
-		switch missingType {
-		case "function":
-			decls := depIdx.Find(missing)
-			if len(decls) == 0 {
-				return propose.Description{}, fmt.Errorf("undefined function %q not found in project", missing), added
-			}
-			if len(decls) > 1 {
-				return propose.Description{}, fmt.Errorf("undefined function %q has %d declarations in project", missing, len(decls)), added
-			}
-			added = append(added, missing)
-			if desc.Prelude != "" {
-				desc.Prelude += "\n"
-			}
-			desc.Prelude += decls[0].Source
-		case "method":
-			if currentClass == "" {
-				return propose.Description{}, fmt.Errorf("method call without class context: %s", missing), added
-			}
-			methodDecl, err := depIdx.FindStaticMethod(currentClass, missing)
-			if err != nil {
-				if errors.Is(err, deps.ErrNotFound) {
-					return propose.Description{}, fmt.Errorf("undefined method %s::%s() not found in project", currentClass, missing), added
-				}
-				if errors.Is(err, deps.ErrAmbiguous) {
-					return propose.Description{},
-						fmt.Errorf("undefined method %s::%s() has multiple declarations in project", currentClass, missing),
-						added
-				}
-				return propose.Description{}, err, added
-			}
-			added = append(added, currentClass+"::"+missing)
-			*source = insertMethod(*source, methodDecl.Source)
-		case "needs-class":
-			fullMsg := ""
-			for _, t := range append([]string{result.Fatal}, outputsErrors(result.Outputs)...) {
-				if strings.Contains(t, "Undefined class constant") || strings.Contains(t, "Access to undeclared static property") {
-					fullMsg = strings.TrimSpace(t)
-					break
-				}
-			}
-			if fullMsg == "" {
-				fullMsg = missing
-			}
-			return propose.Description{}, fmt.Errorf("%s", fullMsg), added
-		default:
-			return propose.Description{}, fmt.Errorf("unknown missing type %s: %s", missingType, missing), added
-		}
+	_, stop, err := runWithPieces(ctx, cfg, depIdx, subj, desc.Call, attack.Battery()[:3])
+	if err != nil {
+		return desc, notRun("errors", fmt.Sprintf("bench run error: %v", err))
 	}
-	return propose.Description{}, fmt.Errorf("the function needs more than %d other functions/methods of the project", maxAdded), added
+	return desc, stop
 }
 
-// outputsErrors collects all non-empty error strings from benchmark outputs.
-func outputsErrors(outputs []bench.Output) []string {
-	errs := make([]string, 0, len(outputs))
-	for _, o := range outputs {
-		if o.Err != "" {
-			errs = append(errs, o.Err)
-		}
-	}
-	return errs
-}
-
-// maxAdded limits how many project functions/methods can be added during probing.
-const maxAdded = 25
-
-// undefinedFunctionOrMethod scans benchmark errors for undefined function or method calls.
-func undefinedFunctionOrMethod(result bench.Result) (string, string) {
-	const (
-		funcMark   = "Call to undefined function "
-		methodMark = "Call to undefined method "
-		constMark  = "Undefined class constant "
-		propMark   = "Access to undeclared static property "
-	)
-	texts := append([]string{result.Fatal}, outputsErrors(result.Outputs)...)
-	for _, t := range texts {
-		if start := strings.Index(t, funcMark); start >= 0 {
-			rest := t[start+len(funcMark):]
-			if end := strings.Index(rest, "()"); end > 0 {
-				return rest[:end], "function"
-			}
-		}
-		if start := strings.Index(t, methodMark); start >= 0 {
-			rest := t[start+len(methodMark):]
-			if end := strings.Index(rest, "()"); end > 0 {
-				full := rest[:end]
-				if idx := strings.LastIndex(full, "::"); idx >= 0 {
-					return full[idx+2:], "method"
-				}
-				return full, "method"
-			}
-		}
-		if start := strings.Index(t, constMark); start >= 0 {
-			rest := strings.Trim(strings.TrimSpace(t[start+len(constMark):]), "'\"")
-			if end := strings.Index(rest, " "); end > 0 {
-				return rest[:end], "needs-class"
-			}
-			return rest, "needs-class"
-		}
-		if start := strings.Index(t, propMark); start >= 0 {
-			rest := strings.Trim(strings.TrimSpace(t[start+len(propMark):]), "'\"")
-			if end := strings.Index(rest, " "); end > 0 {
-				return rest[:end], "needs-class"
-			}
-			return rest, "needs-class"
-		}
-	}
-	return "", ""
-}
-
-// checkPlaces evaluates each HTML place against the benchmark outputs.
+// checkPlaces evaluates each HTML place against the benchmark outputs. A use
+// in a place that could not be determined never counts as resisting, not even
+// when every place is: it may be one that no test covers, such as the start of
+// an address or the code of an event handler.
 func checkPlaces(places []place.Place, outputs []bench.Output, unknownCount int) []facts.PlaceVerdict {
 	allPlaces := place.All()
 	usedSet := make(map[place.Place]bool)
 	for _, p := range places {
 		usedSet[p] = true
 	}
-	everywhere := true
 	var verdicts []facts.PlaceVerdict
 	for _, p := range allPlaces {
 		used := usedSet[p]
@@ -880,7 +734,6 @@ func checkPlaces(places []place.Place, outputs []bench.Output, unknownCount int)
 		resists := brokenCount == 0
 		reason := ""
 		if !resists {
-			everywhere = false
 			reason = fmt.Sprintf("%d of %d inputs broke the place", brokenCount, len(outputs))
 		}
 		verdicts = append(verdicts, facts.PlaceVerdict{
@@ -895,35 +748,33 @@ func checkPlaces(places []place.Place, outputs []bench.Output, unknownCount int)
 		})
 	}
 	if unknownCount > 0 {
-		reason := ""
-		if !everywhere {
-			reason = "the place of a use could not be determined, and the function does not resist in every place"
-		}
 		verdicts = append(verdicts, facts.PlaceVerdict{
-			Place:   "unknown",
-			Resists: everywhere,
+			Place:   string(place.Unknown),
+			Resists: false,
 			Inputs:  len(outputs),
-			Reason:  reason,
+			Reason:  "the place of a use could not be determined, and no test covers every place it may be",
 			Used:    true,
 		})
 	}
 	return verdicts
 }
 
-// StatusUnplaced is the status when the only failure is in an unknown place.
+// StatusUnplaced is the status of a function that resists in every place of
+// use that is known and has a use in a place that could not be determined.
+// Nothing is concluded about it, whatever the places where it resists.
 const StatusUnplaced = "unplaced"
 
-// statusOf computes the overall status from place verdicts.
+// statusOf computes the overall status from place verdicts: broken when a
+// known place of use is broken, else unplaced when a use is in an unknown
+// place, else resists.
 func statusOf(verdicts []facts.PlaceVerdict) string {
 	status := "resists"
 	for _, v := range verdicts {
-		if !v.Used || v.Resists {
-			continue
-		}
-		if v.Place != "unknown" {
+		if v.Place == string(place.Unknown) {
+			status = StatusUnplaced
+		} else if v.Used && !v.Resists {
 			return "broken"
 		}
-		status = StatusUnplaced
 	}
 	return status
 }
@@ -935,14 +786,13 @@ func buildPlaceVerdicts(places []place.Place, unknownCount int, resists bool, re
 	for _, p := range places {
 		usedSet[p] = true
 	}
-	allUsed := unknownCount > 0
 	var verdicts []facts.PlaceVerdict
 	for _, p := range allPlaces {
 		verdicts = append(verdicts, facts.PlaceVerdict{
 			Place:   string(p),
 			Resists: resists,
 			Reason:  reason,
-			Used:    usedSet[p] || allUsed,
+			Used:    usedSet[p],
 		})
 	}
 	if unknownCount > 0 {
@@ -973,12 +823,12 @@ func reasonFromVerdicts(verdicts []facts.PlaceVerdict) string {
 	}
 	var brokenPlaces []string
 	for _, v := range verdicts {
-		if v.Used && !v.Resists {
+		if v.Used && !v.Resists && v.Place != string(place.Unknown) {
 			brokenPlaces = append(brokenPlaces, v.Place)
 		}
 	}
-	if len(brokenPlaces) == 1 && brokenPlaces[0] == "unknown" {
-		return "resists where its use is known, but a use is in a place that could not be determined and it does not resist in every place"
+	if len(brokenPlaces) == 0 {
+		return "resists where its use is known, but the place of a use could not be determined, so nothing is concluded"
 	}
 	return "broken in used places: " + strings.Join(brokenPlaces, ", ")
 }
@@ -1005,11 +855,15 @@ func bareCallName(call string) string {
 }
 
 // attemptRepair tries to fix a broken function by iterating with the model.
+// A fix is judged as the function was: it cannot read state, and its runs
+// cannot lack a piece. The model sees and returns the text of the function or
+// method alone; a method is run back in its class.
 func attemptRepair(
 	ctx context.Context,
 	cfg Config,
 	cand engine.Candidate,
 	subj subject,
+	depIdx *deps.Idx,
 	desc propose.Description,
 	places []place.Place,
 	originalOutputs []bench.Output,
@@ -1021,8 +875,8 @@ func attemptRepair(
 			break
 		}
 		fixInput := propose.FixInput{
-			Function: cand.Function,
-			Source:   subj.modelSource(),
+			Function: subj.declaredName(),
+			Source:   subj.originalSrc,
 			Usage:    firstXSSUsage(cand),
 			Place:    fmt.Sprintf("%s (broken by: %q -> %q)", targetPlace, breakInput, breakOutput),
 			Previous: previousSource,
@@ -1033,29 +887,39 @@ func attemptRepair(
 			failure = fmt.Sprintf("model fix error: %v", err)
 			continue
 		}
-		fixedCode := subj.applyFix(fixedSource)
-		fixResult, err := cfg.Runner.Run(ctx, bench.Job{
-			Prelude: desc.Prelude,
-			Source:  fixedCode,
-			Call:    desc.Call,
-			Inputs:  attack.Battery(),
-		})
-		if err != nil || fixResult.Fatal != "" {
+		if reads := stateReads(fixedSource, ""); len(reads) > 0 {
+			previousSource, failure = fixedSource, "the fix "+needsState(reads).reason
+			continue
+		}
+		fixed := subj.clone()
+		fixed.code = subj.applyFix(fixedSource)
+		fixResult, stop, err := runWithPieces(ctx, cfg, depIdx, &fixed, desc.Call, attack.Battery())
+		switch {
+		case err != nil:
 			failure = fmt.Sprintf("bench run error: %v", err)
-			if fixResult.Fatal != "" {
-				failure = "fatal error: " + fixResult.Fatal
-			}
+			continue
+		case stop != nil:
+			previousSource, failure = fixedSource, stop.reason
+			continue
+		case fixResult.Fatal != "":
+			failure = "fatal error: " + fixResult.Fatal
+			continue
+		case tooManyErrors(fixResult.Outputs) != "":
+			previousSource, failure = fixedSource, tooManyErrors(fixResult.Outputs)
 			continue
 		}
 		if !allRequiredPlacesResist(places, fixResult.Outputs) {
 			previousSource = fixedSource
 			continue
 		}
-		if fix := testBenign(ctx, cfg, desc, subj.code, fixedCode, places); fix != nil {
-			fix.Round = round
-			fix.Source = fixedCode
-			return fix
+		fix, err := testBenign(ctx, cfg, depIdx, desc, subj, fixed, places)
+		if err != nil {
+			previousSource, failure = fixedSource, fmt.Sprintf("running the normal texts: %v", err)
+			continue
 		}
+		fix.Round = round
+		fix.Source = fixedSource
+		return fix
 	}
 	return &Fix{
 		Source:   previousSource,
@@ -1093,25 +957,38 @@ func allRequiredPlacesResist(places []place.Place, outputs []bench.Output) bool 
 	return true
 }
 
-// testBenign runs benign inputs on original and fixed code to detect visible changes.
-func testBenign(ctx context.Context, cfg Config, desc propose.Description, originalCode, fixedCode string, places []place.Place) *Fix {
-	benignResult, err := cfg.Runner.Run(ctx, bench.Job{
-		Prelude: desc.Prelude,
-		Source:  fixedCode,
-		Call:    desc.Call,
-		Inputs:  attack.Benign(),
-	})
-	if err != nil {
-		return nil
+// runBenign returns the outputs of the subject on the normal texts, or the
+// reason why the run cannot be compared.
+func runBenign(ctx context.Context, cfg Config, depIdx *deps.Idx, subj subject, call string) ([]bench.Output, error) {
+	copied := subj.clone()
+	result, stop, err := runWithPieces(ctx, cfg, depIdx, &copied, call, attack.Benign())
+	switch {
+	case err != nil:
+		return nil, err
+	case stop != nil:
+		return nil, errors.New(stop.reason)
+	case result.Fatal != "":
+		return nil, errors.New("fatal error: " + result.Fatal)
 	}
-	origBenignResult, err := cfg.Runner.Run(ctx, bench.Job{
-		Prelude: desc.Prelude,
-		Source:  originalCode,
-		Call:    desc.Call,
-		Inputs:  attack.Benign(),
-	})
+	return result.Outputs, nil
+}
+
+// testBenign runs benign inputs on original and fixed code to detect visible changes.
+func testBenign(
+	ctx context.Context,
+	cfg Config,
+	depIdx *deps.Idx,
+	desc propose.Description,
+	original, fixed subject,
+	places []place.Place,
+) (*Fix, error) {
+	fixedOutputs, err := runBenign(ctx, cfg, depIdx, fixed, desc.Call)
 	if err != nil {
-		return nil
+		return nil, err
+	}
+	originalOutputs, err := runBenign(ctx, cfg, depIdx, original, desc.Call)
+	if err != nil {
+		return nil, err
 	}
 	htmlPlaces := map[place.Place]bool{
 		place.HTMLBody:     true,
@@ -1129,8 +1006,8 @@ func testBenign(ctx context.Context, cfg Config, desc propose.Description, origi
 	var changes []Change
 	tried := 0
 	for i, input := range attack.Benign() {
-		if i < len(origBenignResult.Outputs) && i < len(benignResult.Outputs) {
-			origVal, fixVal := origBenignResult.Outputs[i].Value, benignResult.Outputs[i].Value
+		if i < len(originalOutputs) && i < len(fixedOutputs) {
+			origVal, fixVal := originalOutputs[i].Value, fixedOutputs[i].Value
 			if origVal != fixVal {
 				tried++
 				visible := !hasHTMLPlace || html.UnescapeString(origVal) != html.UnescapeString(fixVal)
@@ -1148,7 +1025,7 @@ func testBenign(ctx context.Context, cfg Config, desc propose.Description, origi
 		Changes:  changes,
 		Tried:    tried,
 		Failure:  "",
-	}
+	}, nil
 }
 
 // writeRules generates the rules YAML from facts and writes it to the rules directory.
@@ -1218,17 +1095,4 @@ func insertMethod(wrapped, methodSource string) string {
 		methodSource = "public static " + strings.TrimSpace(methodSource)
 	}
 	return wrapped[:end] + methodSource + "\n}"
-}
-
-// replaceMethodInWrapped replaces the method body inside a wrapped class source.
-func replaceMethodInWrapped(wrappedSource, newMethodSource string) string {
-	start := strings.Index(wrappedSource, "{")
-	if start < 0 {
-		return wrappedSource
-	}
-	end := strings.LastIndex(wrappedSource, "}")
-	if end <= start {
-		return wrappedSource
-	}
-	return wrappedSource[:start+1] + "\n" + strings.TrimSpace(newMethodSource) + "\n" + wrappedSource[end:]
 }
