@@ -1,0 +1,51 @@
+{{define "head"}}<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fafaf7; --fg: #1c1c1c; --muted: #55554f; --card: #ffffff; --line: #d8d8d0;
+  --ok: #1a6b3c; --okbg: #e2f3e8; --bad: #a02020; --badbg: #fbe5e5; --mid: #7a5200; --midbg: #fdf1d6;
+  --accent: #2a4d69; --onaccent: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1b18; --fg: #e8e8e2; --muted: #a8a89e; --card: #242420; --line: #3d3d36;
+    --ok: #7fd39f; --okbg: #24382b; --bad: #f09696; --badbg: #402424; --mid: #e8c069; --midbg: #3b3220;
+    --accent: #9dbdd8; --onaccent: #14222e;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 2rem 1rem 3rem; background: var(--bg); color: var(--fg);
+  font: 1rem/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 46rem; margin: 0 auto; }
+h1 { font-size: 1.8rem; line-height: 1.2; margin: 0 0 .4rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.2rem; margin: 2.2rem 0 .7rem; }
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.muted { color: var(--muted); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: 1.1rem 1.2rem; margin: 1.2rem 0; }
+.card.bad { background: var(--badbg); border-color: var(--bad); }
+label { display: block; font-weight: 600; }
+input[type=file] { display: block; width: 100%; margin: .6rem 0 1rem; font: inherit; }
+button, .button { display: inline-block; background: var(--accent); color: var(--onaccent); border: 0; border-radius: .4rem;
+  padding: .65rem 1.3rem; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.tag { border-radius: 1rem; padding: .1rem .7rem; font-size: .9rem; font-weight: 600; white-space: nowrap; }
+.tag.ok { background: var(--okbg); color: var(--ok); }
+.tag.bad { background: var(--badbg); color: var(--bad); }
+.tag.wait { background: var(--midbg); color: var(--mid); }
+ul.list { list-style: none; margin: 0; padding: 0; }
+ul.list li { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: baseline; padding: .6rem 0; border-top: 1px solid var(--line); }
+ul.list a { overflow-wrap: anywhere; }
+ul.list time { margin-left: auto; }
+.big { font-size: 1.25rem; margin: 1rem 0; }
+dl.bars { display: grid; grid-template-columns: max-content 1fr max-content; gap: .55rem .9rem; align-items: center; margin: 0; }
+dl.bars dt, dl.bars dd { margin: 0; }
+dl.bars .track { height: .8rem; background: var(--line); border-radius: .4rem; overflow: hidden; }
+dl.bars .n { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.fill { display: block; height: 100%; }
+.fill.ok { background: var(--ok); } .fill.mid { background: var(--mid); } .fill.bad { background: var(--bad); } .fill.other { background: var(--muted); }
+</style>{{end}}
+
+{{define "bar"}}<dt>{{.Label}}</dt>
+<dd class="track"><span class="fill {{.Class}}" style="width: {{percent .N .Of}}%"></span></dd>
+<dd class="n">{{.N}}</dd>{{end}}

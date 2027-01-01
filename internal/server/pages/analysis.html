@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+{{template "head"}}
+{{if .Refresh}}<meta http-equiv="refresh" content="3">{{end}}
+<title>{{.A.Name}}: {{.A.State}} | Crisol</title>
+</head>
+<body>
+<main>
+<p><a href="/">← Todos los análisis</a></p>
+<h1>{{.A.Name}}</h1>
+<p><span class="tag {{class .A.State}}">{{.A.State}}</span>{{if eq .A.State "en curso"}} <span class="muted">lleva {{.Seconds}} s. Un proyecto grande puede tardar media hora.</span>{{end}}{{if eq .A.State "en espera"}} <span class="muted">empieza cuando terminen los anteriores.</span>{{end}}</p>
+{{if .Refresh}}<p class="muted">Esta página se actualiza sola.</p>{{end}}
+{{if eq .A.State "falló"}}<p class="card bad">{{.A.Reason}}</p>{{end}}
+{{with .Sum}}
+{{if .DefensasProbadas}}<p class="big">{{if eq .DefensasProbadas 1}}Se probó 1 defensa{{else}}Se probaron {{.DefensasProbadas}} defensas{{end}} con {{miles .AtaquesPorDefensa}} ataques{{if ne .DefensasProbadas 1}} cada una{{end}}.{{if eq .Reparadas 1}} 1 tiene un arreglo que pasó los mismos ataques.{{else if .Reparadas}} {{.Reparadas}} tienen un arreglo que pasó los mismos ataques.{{end}}</p>
+<dl class="bars card">
+{{template "bar" (bar "cumplen" .Cumplen .DefensasProbadas "ok")}}
+{{template "bar" (bar "cumplen a medias" .Parciales .DefensasProbadas "mid")}}
+{{template "bar" (bar "no cumplen" .Fallan .DefensasProbadas "bad")}}
+{{if .MalUsadas}}{{template "bar" (bar "usadas donde no sirven" .MalUsadas .DefensasProbadas "bad")}}{{end}}
+{{if .OtroProposito}}{{template "bar" (bar "escritas para otra cosa" .OtroProposito .DefensasProbadas "other")}}{{end}}
+</dl>{{else}}<p class="big">No se pudo probar ninguna defensa de este proyecto. El informe dice por qué.</p>{{end}}
+{{end}}
+{{if eq .A.State "listo"}}<p><a class="button" href="/analisis/{{.A.ID}}/informe">Ver el informe</a> &nbsp; <a href="/analisis/{{.A.ID}}/informe.md">Informe técnico en texto</a></p>
+{{if .Patches}}<h2>Arreglos para revisar</h2>
+<p>Cada parche cambia una función y se aplica con <code>git apply</code>. Léelo antes: nadie lo ha aplicado por ti.</p>
+<ul class="list">
+{{range .Patches}}<li><a href="/analisis/{{$.A.ID}}/parches/{{.}}">{{.}}</a></li>
+{{end}}</ul>{{end}}{{end}}
+</main>
+</body>
+</html>
