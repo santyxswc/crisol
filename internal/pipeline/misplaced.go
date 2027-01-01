@@ -78,7 +78,7 @@ func findMisplaced(cfg Config, outcomes []Outcome, idx *deps.Idx) error {
 		for _, u := range place.Uses(src, names, place.Options{FragmentsInBody: cfg.FragmentsInBody}) {
 			o := tested[u.Function]
 			for _, v := range o.Places {
-				if v.Place == string(u.Place) && !v.Resists && !onlyHidesEnd(v) {
+				if v.Place == string(u.Place) && !v.Resists && !runsNoCode(v) {
 					o.Misplaced = append(o.Misplaced, PlacedUse{
 						Path: rel, Line: u.Line, Place: v.Place, BrokenBy: v.BrokenBy, Output: v.Output,
 					})
@@ -89,12 +89,13 @@ func findMisplaced(cfg Config, outcomes []Outcome, idx *deps.Idx) error {
 	})
 }
 
-// onlyHidesEnd reports whether the best attack on a whole JavaScript value only
-// keeps the script element from ending where it should. It runs no code, and
-// json_encode allows it unless it is told otherwise, so it is not worth a
-// visit to every point that uses it.
-func onlyHidesEnd(v facts.PlaceVerdict) bool {
-	return v.Place == string(place.ScriptValue) && strings.Contains(v.Output, "<!--")
+// runsNoCode reports whether the best attack on a place of a script only leaves
+// a script that does not run, or that does not end where it should: a line
+// break in a string, or `<!--<script>`, which json_encode allows unless it is
+// told otherwise. It is a mistake, but not worth a visit to every point that
+// uses the function.
+func runsNoCode(v facts.PlaceVerdict) bool {
+	return !v.Resists && showing(place.Place(v.Place), v.Output) == weakest
 }
 
 // declaredOnce reports whether a name stands for a single declaration of the

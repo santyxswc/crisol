@@ -66,6 +66,12 @@ func sameValue(a, b string) bool {
 // runs without any character that an HTML escaper changes.
 var runsAlone = regexp.MustCompile(`^\+alert\(1\)\+\w+$`)
 
+// jsEscape matches a character of a JavaScript string with its backslash.
+var jsEscape = regexp.MustCompile(`(?s)\\.`)
+
+// weakest is what showing returns for an attack that runs no code.
+const weakest = 1
+
 // showing says how well an output that breaks the place shows why, so that
 // the report does not quote an attack that only leaves an invalid script, as a
 // line break in a string does, when there is a better one.
@@ -79,7 +85,7 @@ func showing(p place.Place, out string) int {
 		case !strings.Contains(out, "<!--"):
 			return 2
 		}
-		return 1
+		return weakest
 	case place.ScriptDouble:
 		quote = `"`
 	case place.ScriptSingle:
@@ -87,13 +93,14 @@ func showing(p place.Place, out string) int {
 	default:
 		return 3
 	}
+	bare := jsEscape.ReplaceAllString(out, "")
 	switch {
-	case strings.Contains(out, quote), strings.Contains(strings.ToLower(out), "</script"):
+	case strings.Contains(bare, quote), strings.Contains(strings.ToLower(out), "</script"):
 		return 3
-	case strings.Contains(out, `\`):
+	case strings.HasSuffix(bare, `\`):
 		return 2 // it escapes the quote that ends the string
 	}
-	return 1
+	return weakest
 }
 
 // breaksAny reports whether the verdicts say that one of the places is broken.
@@ -115,14 +122,14 @@ func isWord(s string) bool {
 const shortInput = 100
 
 // onlyBlanks reports whether the function returned every short attack as it came,
-// except for spaces, line breaks, control characters and the case of its
-// letters. Such a function does nothing for the page, whatever it was written
+// except for spaces, line breaks, control characters, what is not ASCII and the
+// case of its letters. Such a function does nothing for the page, whatever it was written
 // for: a function that removes line breaks is not a failed HTML escaper, while
 // one that removes the word "javascript" is.
 // What it does to a text that is not valid UTF-8 does not count either.
 func onlyBlanks(inputs []string, outputs []bench.Output) bool {
 	visible := func(r rune) rune {
-		if unicode.IsSpace(r) || unicode.IsControl(r) {
+		if unicode.IsSpace(r) || unicode.IsControl(r) || r > unicode.MaxASCII {
 			return -1
 		}
 		return unicode.ToLower(r)
