@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/santyxswc/crisol/internal/pipeline"
 )
@@ -713,9 +714,25 @@ func placeLabel(p string) string {
 	}
 }
 
-// escapeBackticks replaces backticks in a string for safe Markdown code spans.
+// escapeBackticks replaces backticks in a string for safe Markdown code spans,
+// and writes the bytes that are not valid UTF-8 as \xff, so that the report is a
+// text that any program opens.
 func escapeBackticks(s string) string {
-	return strings.ReplaceAll(s, "`", "\\`")
+	s = strings.ReplaceAll(s, "`", "\\`")
+	if utf8.ValidString(s) {
+		return s
+	}
+	var b strings.Builder
+	for len(s) > 0 {
+		r, size := utf8.DecodeRuneInString(s)
+		if r == utf8.RuneError && size == 1 {
+			fmt.Fprintf(&b, `\x%02x`, s[0])
+		} else {
+			b.WriteString(s[:size])
+		}
+		s = s[size:]
+	}
+	return b.String()
 }
 
 // escapePipe replaces pipes in a string for safe Markdown table cells.

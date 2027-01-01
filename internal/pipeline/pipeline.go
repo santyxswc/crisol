@@ -1120,7 +1120,7 @@ func attemptRepair(
 			Source:   subj.originalSrc,
 			Usage:    firstXSSUsage(cand),
 			Place:    fmt.Sprintf("%s (broken by: %q -> %q)", targetPlace, breakInput, breakOutput),
-			Places:   placeExamples(requiredPlaces(places, originalOutputs)),
+			Places:   placeExamples(requiredPlaces(desc.Class, places, originalOutputs)),
 			Previous: previousSource,
 			Failure:  failure,
 		}
@@ -1151,7 +1151,7 @@ func attemptRepair(
 			previousSource, failure = fixedSource, tooManyErrors(fixResult.Outputs)
 			continue
 		}
-		if p, in, out := findBrokenPlace(requiredPlaces(places, fixResult.Outputs), fixResult.Outputs); p != "" {
+		if p, in, out := findBrokenPlace(requiredPlaces(desc.Class, places, fixResult.Outputs), fixResult.Outputs); p != "" {
 			previousSource, failure = fixedSource, fmt.Sprintf("In %s the input %q gives %q, which breaks out of that place", p, in, out)
 			continue
 		}
@@ -1212,11 +1212,12 @@ func findBrokenPlace(places []place.Place, outputs []bench.Output) (place.Place,
 }
 
 // requiredPlaces returns where a fix has to resist: the places of use and the
-// three basic ones of a page. A function that writes the quotes of a JavaScript
-// value cannot resist in those, and is only asked to where it is used.
-func requiredPlaces(places []place.Place, outputs []bench.Output) []place.Place {
+// three basic ones of a page. One that escapes JavaScript, or that writes the
+// quotes of a JavaScript value, is not made for those, and is only asked to
+// resist where it is used.
+func requiredPlaces(class string, places []place.Place, outputs []bench.Output) []place.Place {
 	required := slices.Clone(places)
-	if writesValue(outputs) {
+	if class == "js-escaper" || writesValue(outputs) {
 		return required
 	}
 	for _, p := range []place.Place{place.HTMLBody, place.AttrDouble, place.AttrSingle} {

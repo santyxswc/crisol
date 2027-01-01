@@ -644,3 +644,10 @@ func TestFixResult(t *testing.T) {
 		}
 	}
 }
+
+// TestEscapeBackticksBytes: a byte that is not text is shown, not copied.
+func TestEscapeBackticksBytes(t *testing.T) {
+	if got, want := escapeBackticks("ñ\xff`\xc0\uFFFD"), "ñ\\xff\\`\\xc0\uFFFD"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
