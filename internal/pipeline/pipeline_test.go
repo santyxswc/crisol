@@ -60,6 +60,7 @@ type fakeModel struct {
 	fixResp       string
 	fixErr        error
 	describeCalls int
+	confirmResp   string // JSON response for ConfirmPurpose, e.g. {"why":"safe","reason":"..."}
 }
 
 func (f *fakeModel) Chat(ctx context.Context, msgs []llm.Message) (string, error) {
@@ -74,6 +75,14 @@ func (f *fakeModel) Chat(ctx context.Context, msgs []llm.Message) (string, error
 		}
 		data, _ := json.Marshal(d)
 		return string(data), nil
+	}
+	if strings.Contains(prompt, "Say why its author wrote it.") {
+		// ConfirmPurpose prompt
+		if f.confirmResp != "" {
+			return f.confirmResp, nil
+		}
+		// Default to "safe" for existing tests
+		return `{"why": "safe", "reason": "escapes HTML"}`, nil
 	}
 	if f.fixErr != nil {
 		return "", f.fixErr

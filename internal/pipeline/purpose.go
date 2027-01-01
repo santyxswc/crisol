@@ -14,7 +14,7 @@ import (
 // PurposeResult holds the judgement of a function against its declared purpose
 // and the place verdict that shows the failure (if any).
 type PurposeResult struct {
-	Purpose string             // "holds", "fails", "partial", "misused", "other", or ""
+	Purpose string             // "holds", "fails", "partial", "misused", "other", "unclear", or ""
 	Verdict facts.PlaceVerdict // the first broken place of the purpose places, empty when Purpose is "holds" or ""
 }
 
@@ -39,6 +39,15 @@ func Purpose(o Outcome) PurposeResult {
 	// whatever the model says.
 	if o.Untouched {
 		return PurposeResult{Purpose: "other"}
+	}
+
+	// The two readings of the model do not agree that it is a defence. That
+	// is a mistake of the project only where it trusts the function.
+	if o.Doubt != "" {
+		if v, ok := brokenUse(o); ok {
+			return PurposeResult{Purpose: "misused", Verdict: v}
+		}
+		return PurposeResult{Purpose: "unclear"}
 	}
 
 	// Helper to get a verdict by place
@@ -98,16 +107,25 @@ func Purpose(o Outcome) PurposeResult {
 
 	// Written for something else, but the project trusts it in a place where
 	// it breaks.
-	if o.Status == "broken" {
-		for _, v := range o.Places {
-			if v.Used && !v.Resists {
-				return PurposeResult{Purpose: "misused", Verdict: v}
-			}
-		}
+	if v, ok := brokenUse(o); ok {
+		return PurposeResult{Purpose: "misused", Verdict: v}
 	}
 
 	// any other class
 	return PurposeResult{Purpose: "other"}
+}
+
+// brokenUse returns the first known place where the project uses the function
+// and it breaks.
+func brokenUse(o Outcome) (facts.PlaceVerdict, bool) {
+	if o.Status == "broken" {
+		for _, v := range o.Places {
+			if v.Used && !v.Resists {
+				return v, true
+			}
+		}
+	}
+	return facts.PlaceVerdict{}, false
 }
 
 // purposePlaces returns the places that judge the purpose of a class: the
@@ -142,6 +160,9 @@ type Summary struct {
 	Reparadas     int `json:"reparadas"`
 	NoDefensas    int `json:"no_defensas"`
 	SinEjecutar   int `json:"sin_ejecutar"`
+	// Dudosas are functions that one reading of the model calls a defence and
+	// the other does not. They do not count as tested defences.
+	Dudosas int `json:"dudosas"`
 	// AtaquesPorDefensa is how many attacks each tested defence received.
 	AtaquesPorDefensa int `json:"ataques_por_defensa"`
 }
@@ -158,7 +179,9 @@ func Summarize(res Result) Summary {
 
 	for _, o := range res.Outcomes {
 		pr := Purpose(o)
-		if pr.Purpose != "" {
+		if pr.Purpose == "unclear" {
+			s.Dudosas++
+		} else if pr.Purpose != "" {
 			s.DefensasProbadas++
 			if pr.Purpose == "holds" {
 				s.Cumplen++

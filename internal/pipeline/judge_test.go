@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -26,6 +27,12 @@ import (
 // runActing runs the whole sequence on one function that behaves like act and
 // that the model calls a defence of the given class.
 func runActing(t *testing.T, class string, act func(string) string) (Outcome, Result) {
+	t.Helper()
+	return runConfig(t, actingConfig(t, class, act))
+}
+
+// actingConfig writes the project of runActing and returns its configuration.
+func actingConfig(t *testing.T, class string, act func(string) string) Config {
 	t.Helper()
 	cfg := Config{
 		Root: t.TempDir(),
@@ -48,6 +55,12 @@ func runActing(t *testing.T, class string, act func(string) string) (Outcome, Re
 			t.Fatal(err)
 		}
 	}
+	return cfg
+}
+
+// runConfig runs a configuration that has one candidate and returns its outcome.
+func runConfig(t *testing.T, cfg Config) (Outcome, Result) {
+	t.Helper()
 	res, err := Run(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -170,5 +183,86 @@ func TestRunFailedNamesBuiltins(t *testing.T) {
 	}
 	if got := runFailed(errors.New("exit status 125")).code; got != "errors" {
 		t.Errorf("code = %q", got)
+	}
+}
+
+// runConfirming is runActing with the answer that the model gives when it is
+// asked again what the function was written for.
+func runConfirming(t *testing.T, second string, echo string, act func(string) string) (Outcome, Result) {
+	t.Helper()
+	cfg := actingConfig(t, "html-escaper", act)
+	cfg.Model.(*fakeModel).confirmResp = second
+	if echo != "" {
+		if err := os.WriteFile(filepath.Join(cfg.Root, "page.php"), []byte(echo), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return runConfig(t, cfg)
+}
+
+// TestSecondReadingDecidesDoubt checks that a function is called a failed
+// defence only when the two readings of the model agree that it is one.
+func TestSecondReadingDecidesDoubt(t *testing.T) {
+	t.Parallel()
+	weak := func(s string) string { return strings.ReplaceAll(s, "<script>", "") }
+	nowhere := "<?php\necho page(clean_input($_GET['x']));\n"
+
+	o, res := runConfirming(t, `{"why":"convert","reason":"it turns mail into text"}`, nowhere, weak)
+	if got := Purpose(o).Purpose; got != "unclear" || o.Doubt != "it turns mail into text" || o.Fix != nil || o.Rule {
+		t.Errorf("convert: purpose %q, outcome %+v", got, o)
+	}
+	if sum := Summarize(res); sum.Dudosas != 1 || sum.DefensasProbadas != 0 || sum.Fallan != 0 {
+		t.Errorf("convert: summary %+v", sum)
+	}
+
+	o, _ = runConfirming(t, "no idea", nowhere, weak)
+	if got := Purpose(o).Purpose; got != "unclear" {
+		t.Errorf("unreadable: purpose %q", got)
+	}
+
+	o, _ = runConfirming(t, `{"why":"safe","reason":"it strips scripts"}`, nowhere, weak)
+	if got := Purpose(o).Purpose; got != "fails" || o.Doubt != "" || o.Fix == nil {
+		t.Errorf("safe: purpose %q, outcome %+v", got, o)
+	}
+
+	// Where the project writes the result and it breaks, the doubt about why
+	// it was written changes nothing.
+	o, res = runConfirming(t, `{"why":"format","reason":"looks"}`, "", weak)
+	if got := Purpose(o); got.Purpose != "misused" || got.Verdict.Place != "html-body" || o.Status != "broken" || o.Fix == nil {
+		t.Errorf("used: purpose %+v, outcome %+v", got, o)
+	}
+	if sum := Summarize(res); sum.MalUsadas != 1 || sum.Dudosas != 0 {
+		t.Errorf("used: summary %+v", sum)
+	}
+}
+
+// TestMarkupOnlyForSomeTexts checks the functions that escape well and then
+// write tags of their own for a line break or an address.
+func TestMarkupOnlyForSomeTexts(t *testing.T) {
+	t.Parallel()
+	for name, act := range map[string]func(string) string{
+		"line breaks": func(s string) string { return strings.ReplaceAll(html.EscapeString(s), "\n", "<br />\n") },
+		"links": func(s string) string {
+			return regexp.MustCompile(`https?://[^\s&]+`).ReplaceAllString(html.EscapeString(s), `<a href="$0">$0</a>`)
+		},
+	} {
+		if o, _ := runActing(t, "html-escaper", act); o.Status != StatusWritesMarkup || o.Fix != nil || o.Rule {
+			t.Errorf("%s: outcome %+v", name, o)
+		}
+	}
+}
+
+// TestEncodingCheckIsNotAnEscaper checks that a function that only touches
+// texts that are not valid UTF-8 is not called a failed escaper.
+func TestEncodingCheckIsNotAnEscaper(t *testing.T) {
+	t.Parallel()
+	inputs := []string{"word", "<script>", "a\xff<b>", "\xc0\xbcscript"}
+	outputs := []bench.Output{{Value: "word"}, {Value: "<script>"}, {Value: ""}, {Value: ""}}
+	if !onlyBlanks(inputs, outputs) {
+		t.Error("a check of the encoding is taken for an escaper")
+	}
+	outputs[1].Value = "script"
+	if onlyBlanks(inputs, outputs) {
+		t.Error("a function that removes < is taken for one that does nothing")
 	}
 }

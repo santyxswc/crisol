@@ -34,9 +34,10 @@ var validClasses = []string{
 // Description is the model's proposal about what a function does. It is a
 // proposal only; the test bench decides by running the function.
 type Description struct {
-	Class  string
-	Call   string
-	Reason string
+	Class    string
+	Call     string
+	Reason   string
+	Evidence string // words of the comment or the code that show what it was written for, or "" when they are not there
 }
 
 // DescribeInput carries the data the model needs to describe a function.
@@ -47,13 +48,17 @@ type DescribeInput struct {
 	Usage string
 	// Param is the parameter index (0-based, -1 for receiver) where untrusted data enters.
 	Param int
+	// Comment is the comment block that sits right above the declaration,
+	// without the comment marks and leading *.
+	Comment string
 }
 
 // descriptionJSON is the wire format the model is asked to produce.
 type descriptionJSON struct {
-	Class  string `json:"class"`
-	Call   string `json:"call"`
-	Reason string `json:"reason"`
+	Class    string `json:"class"`
+	Call     string `json:"call"`
+	Reason   string `json:"reason"`
+	Evidence string `json:"evidence"`
 }
 
 // Describe asks the model to classify the function and returns a sanitized
@@ -79,7 +84,12 @@ func Describe(ctx context.Context, c llm.Chatter, in DescribeInput) (Description
 	if err != nil {
 		return Description{}, err
 	}
-	return sanitizeDescription(d, in.Function, in.Param), nil
+	out := sanitizeDescription(d, in.Function, in.Param)
+	if out.Class == "none" || out.Class == "insufficient" {
+		out.Evidence = ""
+	}
+	out.Evidence = checkedEvidence(out.Evidence, in.Comment, in.Source)
+	return out, nil
 }
 
 // describePrompt builds the single-message prompt for the describe call.
@@ -96,13 +106,18 @@ func describePrompt(in DescribeInput) string {
 			ordinal(in.Param), named, ordinal(in.Param))
 	}
 
+	commentSection := ""
+	if strings.TrimSpace(in.Comment) != "" {
+		commentSection = fmt.Sprintf("\n\nThe author wrote this comment above it:\n%s\n", in.Comment)
+	}
+
 	return fmt.Sprintf(`A PHP project calls this function of its own on data that comes from the request, and writes the result into a page:
 
 %s
 
 The result is used in this statement:%s
 
-%s
+%s%s
 
 Say what the author of the function meant it for. Do not judge whether it works: that is tested separately, by running the function on attack strings, and your opinion on that is not used. A function that tries to clean text and fails is still an escaper.
 
@@ -112,12 +127,13 @@ Answer with one JSON object and nothing else, with these keys:
   "js-escaper": make text safe inside JavaScript.
   "sql-escaper", "shell-escaper", "path-check", "url-check": the same for a SQL query, a shell command, a file path, a URL.
   "number": turn the value into a number.
-  "none": the function has another purpose, such as formatting, translating, looking something up, cutting a part out of a name or building a URL or a tag. It is not a defence.
+  "none": the function has another purpose, such as formatting, translating, looking something up, cutting a part out of a name or building a URL or a tag. It is not a defence. Also checking or repairing an encoding, turning HTML into plain text for a mail or a text box, decoding entities, replacing links, shortcodes or smileys, adding line breaks, preparing a date format, building an element id or a CSS class.
   "insufficient": the code shown does not let you tell what the function is for or how to call it.
 - "call": a PHP expression that calls the function on the variable $x, for example `+"`%s($x)`"+`. The argument at the position of the untrusted value must be exactly $x, and $x must not appear anywhere else in the call. Give the other arguments the values that the statement above uses, or plain defaults. Write every other argument as a literal or a constant built into PHP: no variable or constant of the program exists where the call is run.
 - "reason": one sentence.
+- "evidence": the words, copied exactly from the comment, the name or the code, that show that the author meant it to make text safe; empty when class is "none" or "insufficient".
 
-Answer with the JSON object only.`, in.Source, in.Usage, paramDesc, in.Function)
+Answer with the JSON object only.`, in.Source, in.Usage, paramDesc, commentSection, in.Function)
 }
 
 // ordinal returns the English ordinal of a parameter index that starts at
@@ -242,10 +258,12 @@ func sanitizeDescription(d descriptionJSON, function string, param int) Descript
 			}
 		}
 	}
+
 	return Description{
-		Class:  class,
-		Call:   call,
-		Reason: reason,
+		Class:    class,
+		Call:     call,
+		Reason:   reason,
+		Evidence: d.Evidence,
 	}
 }
 
@@ -413,4 +431,16 @@ func truncateRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n])
+}
+
+// checkedEvidence returns the words that the model quotes when they are really
+// in the comment or in the code, without regard to spaces and case, and ""
+// when they are not or are too few to say anything.
+func checkedEvidence(evidence, comment, source string) string {
+	plain := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	words := plain(evidence)
+	if len([]rune(words)) < 4 || !strings.Contains(plain(comment), words) && !strings.Contains(plain(source), words) {
+		return ""
+	}
+	return strings.Join(strings.Fields(evidence), " ")
 }

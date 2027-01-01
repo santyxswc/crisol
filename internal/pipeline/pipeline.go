@@ -95,6 +95,7 @@ type Outcome struct {
 	Withdrawn    string               // reason a previously written rule was withdrawn
 	Untouched    bool                 // it returned every attack as it came, except for blanks: it does nothing for a page
 	DeclConflict string               // multiple declarations with different bodies prevent rule creation
+	Doubt        string               // what the second reading said, when it does not confirm that the function is a defence
 }
 
 // Fix records the result of a repair attempt.
@@ -331,7 +332,7 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 	// An audited candidate is one that no alarm names: it comes from the
 	// audit of functions that look like defences.
 	audited := len(cand.Findings) == 0
-	places, unknownCount, desc, added, early := detectPlacesAndDescribe(ctx, cfg, cand, param, &subj, depIdx, findings)
+	places, unknownCount, desc, comment, added, early := detectPlacesAndDescribe(ctx, cfg, cand, param, &subj, depIdx, findings)
 	if early != nil {
 		return *early
 	}
@@ -342,14 +343,25 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 	if early != nil {
 		return *early
 	}
-	if writesMarkup(append(purposePlaces(desc.Class), places...), attack.Battery(), result.Outputs) {
+	judged := append(purposePlaces(desc.Class), places...)
+	own := writesMarkup(judged, attack.Battery()[:1], result.Outputs[:1]) // the first input is a harmless word
+	var placeVerdicts []facts.PlaceVerdict
+	if !own {
+		placeVerdicts = checkPlaces(places, result.Outputs, unknownCount)
+		if breaksAny(judged, placeVerdicts) {
+			// Some functions only write markup of their own for a line break
+			// or an address.
+			plain, stop, err := runWithPieces(ctx, cfg, depIdx, &subj, desc.Call, attack.Harmless())
+			own = err == nil && stop == nil && writesMarkup(judged, attack.Harmless(), plain.Outputs)
+		}
+	}
+	if own {
 		o := newOutcome(cand, param, findings)
 		o.Status, o.ReasonCode = StatusWritesMarkup, StatusWritesMarkup
 		o.Reason = "it writes tags or quotes of its own around the data, which this test cannot tell from an attack"
 		o.Description, o.Added = desc, subj.added
 		return o
 	}
-	placeVerdicts := checkPlaces(places, result.Outputs, unknownCount)
 	status := statusOf(placeVerdicts)
 	var ruleWritten bool
 	var noRule, declConflict string
@@ -380,6 +392,17 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 	}
 	if audited {
 		outcome.Reason = "no alarm goes through it; only its purpose is judged"
+	}
+	if pr := Purpose(outcome); cfg.Model != nil && (pr.Purpose == "fails" || pr.Purpose == "partial") {
+		// Nobody's defence is called broken on one answer of the model: it is
+		// asked again, in another way, what the function was written for.
+		safe, reason, err := propose.ConfirmPurpose(ctx, cfg.Model, propose.DescribeInput{Source: subj.code, Comment: comment})
+		if err != nil || reason == "" {
+			reason = "the second question had no answer"
+		}
+		if !safe {
+			outcome.Doubt = reason
+		}
 	}
 	if cfg.Repair && cfg.Model != nil && status == "broken" && len(places) > 0 {
 		outcome.Fix = attemptRepair(ctx, cfg, cand, subj, depIdx, desc, places, result.Outputs)
@@ -477,7 +500,7 @@ func detectPlacesAndDescribe(
 	subj *subject,
 	depIdx *deps.Idx,
 	findings int,
-) ([]place.Place, int, propose.Description, []string, *Outcome) {
+) ([]place.Place, int, propose.Description, string, []string, *Outcome) {
 	places, unknownCount := detectPlacesForParam(cfg, cand, param)
 	if len(places) == 0 && unknownCount == 0 {
 		if len(cand.Findings) > 0 {
@@ -485,22 +508,25 @@ func detectPlacesAndDescribe(
 			o.Status = "not-run"
 			o.Reason = "no place of use could be determined"
 			o.ReasonCode = "unknown-place"
-			return nil, 0, propose.Description{}, nil, &o
+			return nil, 0, propose.Description{}, "", nil, &o
 		}
 		// An audited candidate has no known use at all, so its single use
 		// counts as one unknown place: nothing is concluded about a page.
 		unknownCount = 1
 	}
 	var desc propose.Description
+	var comment string
+	var probed propose.Description
+	var stop *halt
 	if cfg.Model != nil {
 		usage := firstXSSUsageForParam(cand, param)
-		probed, stop := probeWithDeps(ctx, cfg, subj, param, depIdx, usage)
+		probed, comment, stop = probeWithDeps(ctx, cfg, cand.Declared.Path, cand.Declared.StartLine, subj, param, depIdx, usage)
 		if stop != nil {
 			o := newOutcome(cand, param, findings)
 			stop.apply(&o)
 			o.Description = probed
 			o.Added = subj.added
-			return nil, 0, propose.Description{}, nil, &o
+			return nil, 0, propose.Description{}, "", nil, &o
 		}
 		desc = probed
 	} else if param == 0 {
@@ -514,9 +540,9 @@ func detectPlacesAndDescribe(
 		o.Status = "not-run"
 		o.Reason = "a model is needed to fill the other arguments"
 		o.ReasonCode = "needs-model"
-		return nil, 0, propose.Description{}, nil, &o
+		return nil, 0, propose.Description{}, "", nil, &o
 	}
-	return places, unknownCount, desc, subj.added, nil
+	return places, unknownCount, desc, comment, subj.added, nil
 }
 
 // validateDescriptionClass checks the description class and returns an early outcome if it disqualifies the candidate.
@@ -816,31 +842,45 @@ func detectPlacesForParam(cfg Config, cand engine.Candidate, param int) ([]place
 
 // probeWithDeps asks the model for a description and runs the call on a few
 // inputs, to add the missing pieces before the full run.
+// Returns the description, the comment that was read, and a halt if any.
 func probeWithDeps(
 	ctx context.Context,
 	cfg Config,
+	declPath string,
+	declStartLine int,
 	subj *subject,
 	param int,
 	depIdx *deps.Idx,
 	usage string,
-) (propose.Description, *halt) {
+) (propose.Description, string, *halt) {
+	comment := ""
+	if cfg.Root != "" && declPath != "" && declStartLine > 0 {
+		fullPath := declPath
+		if !filepath.IsAbs(fullPath) {
+			fullPath = filepath.Join(cfg.Root, fullPath)
+		}
+		if src, err := os.ReadFile(fullPath); err == nil {
+			comment = deps.CommentAbove(string(src), declStartLine)
+		}
+	}
 	desc, err := propose.Describe(ctx, cfg.Model, propose.DescribeInput{
 		Function: subj.name,
 		Source:   subj.code,
 		Usage:    usage,
 		Param:    param,
+		Comment:  comment,
 	})
 	if err != nil {
-		return propose.Description{}, notRun("errors", err.Error())
+		return propose.Description{}, "", notRun("errors", err.Error())
 	}
 	if desc.Call == "" || desc.Class == "none" || desc.Class == "insufficient" {
-		return desc, nil
+		return desc, comment, nil
 	}
 	_, stop, err := runWithPieces(ctx, cfg, depIdx, subj, desc.Call, attack.Battery()[:3])
 	if err != nil {
-		return desc, runFailed(err)
+		return desc, comment, runFailed(err)
 	}
-	return desc, stop
+	return desc, comment, stop
 }
 
 // checkPlaces evaluates each HTML place against the benchmark outputs. A use

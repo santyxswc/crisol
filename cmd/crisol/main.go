@@ -287,6 +287,9 @@ func defenceLine(s pipeline.Summary) string {
 	if s.OtroProposito > 0 {
 		line += fmt.Sprintf(", escritas para otra cosa %d", s.OtroProposito)
 	}
+	if s.Dudosas > 0 {
+		line += fmt.Sprintf(", de propósito dudoso %d", s.Dudosas)
+	}
 	return line + fmt.Sprintf("); con arreglo comprobado: %d.", s.Reparadas)
 }
 

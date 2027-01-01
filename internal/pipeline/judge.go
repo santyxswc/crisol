@@ -7,10 +7,13 @@
 package pipeline
 
 import (
+	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/santyxswc/crisol/internal/bench"
+	"github.com/santyxswc/crisol/internal/facts"
 	"github.com/santyxswc/crisol/internal/oracle"
 	"github.com/santyxswc/crisol/internal/place"
 )
@@ -21,21 +24,28 @@ import (
 // with any input. That says nothing about what it does to an attack.
 const StatusWritesMarkup = "writes-markup"
 
-// writesMarkup reports whether a harmless input, made only of letters and
-// digits, already breaks out of one of the places. Only the function itself
-// can have written what breaks it.
-func writesMarkup(places []place.Place, inputs []string, outputs []bench.Output) bool {
-	for i, in := range inputs {
-		if i >= len(outputs) || outputs[i].Err != "" || !isWord(in) {
+// writesMarkup reports whether the function writes markup of its own: what it
+// returned for a harmless text breaks one of the places, and the text alone
+// does not. Only the function can have written what breaks it.
+func writesMarkup(places []place.Place, harmless []string, outputs []bench.Output) bool {
+	for i, in := range harmless {
+		if i >= len(outputs) || outputs[i].Err != "" {
 			continue
 		}
 		for _, p := range places {
-			if oracle.Check(p, outputs[i].Value).Broken {
+			if oracle.Check(p, outputs[i].Value).Broken && !oracle.Check(p, in).Broken {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// breaksAny reports whether the verdicts say that one of the places is broken.
+func breaksAny(places []place.Place, verdicts []facts.PlaceVerdict) bool {
+	return slices.ContainsFunc(verdicts, func(v facts.PlaceVerdict) bool {
+		return !v.Resists && slices.Contains(places, place.Place(v.Place))
+	})
 }
 
 // isWord reports whether s is made only of ASCII letters and digits.
@@ -54,6 +64,7 @@ const shortInput = 100
 // letters. Such a function does nothing for the page, whatever it was written
 // for: a function that removes line breaks is not a failed HTML escaper, while
 // one that removes the word "javascript" is.
+// What it does to a text that is not valid UTF-8 does not count either.
 func onlyBlanks(inputs []string, outputs []bench.Output) bool {
 	visible := func(r rune) rune {
 		if unicode.IsSpace(r) || unicode.IsControl(r) {
@@ -63,7 +74,7 @@ func onlyBlanks(inputs []string, outputs []bench.Output) bool {
 	}
 	seen := false
 	for i, in := range inputs {
-		if i >= len(outputs) || outputs[i].Err != "" || isWord(in) || len(in) > shortInput {
+		if i >= len(outputs) || outputs[i].Err != "" || isWord(in) || len(in) > shortInput || !utf8.ValidString(in) {
 			continue
 		}
 		seen = true
