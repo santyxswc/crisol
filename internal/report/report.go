@@ -428,10 +428,14 @@ func shortenCell(s string) string {
 }
 
 // escapeCell makes a text safe inside a Markdown code span in a table cell:
-// it shortens it and escapes the backticks and the pipes.
+// it shortens it, escapes the backticks and the pipes, and shows the line
+// breaks, which would end the row.
 func escapeCell(s string) string {
-	return escapePipe(escapeBackticks(shortenCell(s)))
+	return lineBreaks.Replace(escapePipe(escapeBackticks(shortenCell(s))))
 }
+
+// lineBreaks shows a line break as a sign.
+var lineBreaks = strings.NewReplacer("\r\n", "↵", "\n", "↵", "\r", "↵")
 
 // defenceQualitySection judges each tested defence against what it was
 // written for. A function that fails its purpose does not prove that a page

@@ -51,6 +51,7 @@ type Idx struct {
 	all     map[string][]Decl       // The same, with the stand-ins of the tests
 	methods map[string][]MethodDecl // Lowercase "class::method" -> declarations
 	consts  map[string][]constDef   // Exact constant name -> definitions
+	calls   map[string]int          // Lowercase name -> calls outside the tests
 }
 
 // Index walks every .php file under root and records the functions declared
@@ -61,6 +62,7 @@ func Index(root string) (*Idx, error) {
 		decls:   make(map[string][]Decl),
 		methods: make(map[string][]MethodDecl),
 		consts:  make(map[string][]constDef),
+		calls:   make(map[string]int),
 	}
 
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -73,7 +75,7 @@ func Index(root string) (*Idx, error) {
 		if !strings.HasSuffix(strings.ToLower(path), ".php") {
 			return nil
 		}
-		decls, methods, consts, err := indexFile(path)
+		decls, methods, consts, err := idx.indexFile(root, path)
 		if err != nil {
 			// Log but continue
 			fmt.Fprintf(os.Stderr, "indexing %s: %v\n", path, err)
@@ -137,8 +139,8 @@ func withoutTests(root string, list []Decl) []Decl {
 }
 
 // indexFile parses a single PHP file and returns top-level function declarations
-// and method declarations inside classes.
-func indexFile(path string) ([]Decl, []MethodDecl, []constDef, error) {
+// and method declarations inside classes, and counts the calls in it.
+func (i *Idx) indexFile(root, path string) ([]Decl, []MethodDecl, []constDef, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, nil, nil, err
@@ -150,7 +152,34 @@ func indexFile(path string) ([]Decl, []MethodDecl, []constDef, error) {
 		return nil, nil, nil, err
 	}
 
+	if !inTests(root, path) {
+		countCalls(blank(string(data)), i.calls)
+	}
 	return parseDecls(string(data), path)
+}
+
+// countCalls adds to calls how many times the code, without its texts and
+// comments, calls each name. Methods count by their name alone, whatever their
+// class is.
+func countCalls(code string, calls map[string]int) {
+	for i := 0; i < len(code); i++ {
+		if code[i] != '(' {
+			continue
+		}
+		start := i
+		for start > 0 && isWordByte(code[start-1]) {
+			start--
+		}
+		if start < i && !strings.HasSuffix(strings.TrimRight(code[:start], " &"), "function") {
+			calls[strings.ToLower(code[start:i])]++
+		}
+	}
+}
+
+// Calls returns how many times the project calls a function, or a method of
+// any class with its name.
+func (i *Idx) Calls(name string) int {
+	return i.calls[strings.ToLower(name[strings.LastIndexAny(name, `\:`)+1:])]
 }
 
 // parseDecls finds the function and method declarations of a file.

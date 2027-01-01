@@ -47,7 +47,8 @@ func TestMisplaced(t *testing.T) {
 		return res
 	}
 
-	res := run(nil, html.EscapeString)
+	inTests := map[string]string{"tests/stubs.php": "<?php\nfunction clean_input($x) {\n    return $x;\n}\n"}
+	res := run(inTests, html.EscapeString)
 	type row struct {
 		path, place string
 		lines       []int

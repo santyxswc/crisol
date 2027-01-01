@@ -89,13 +89,15 @@ func findMisplaced(cfg Config, outcomes []Outcome, idx *deps.Idx) error {
 }
 
 // declaredOnce reports whether a name stands for a single declaration of the
-// project, so that a call with it is a call to the function that was tested.
+// project, so that a call with it is a call to the function that was tested. A
+// function that the tests of the project declare is another one only there, and
+// their files are not read.
 func declaredOnce(function string, idx *deps.Idx) bool {
 	name := function[strings.LastIndexByte(function, '\\')+1:]
 	if class, method, ok := strings.Cut(name, "::"); ok {
 		return len(idx.FindAllMethodsForShortClass(class, method)) == 1
 	}
-	return len(idx.FindAll(name)) == 1
+	return len(idx.Find(name)) == 1
 }
 
 // MisplacedRow is a file that trusts a function in a place where it breaks,

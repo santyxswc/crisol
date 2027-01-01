@@ -223,6 +223,20 @@ Sin modelo no se escribe ninguna regla. Sin algo que diga que la función
 fue escrita para limpiar, que una función cualquiera no deje pasar ataques
 no significa nada: una que devuelve siempre lo mismo tampoco los deja pasar.
 
+### Defensas usadas donde no sirven
+
+Un analizador que da por buena una función calla en cada punto que la usa. Pero
+`htmlspecialchars` no protege una cadena dentro de un `onclick`: el navegador
+convierte `&#039;` en una comilla antes de leer el código. La batería ya dice en
+qué lugares se rompe cada defensa, así que Crisol recorre el proyecto, busca
+los puntos que escriben tal cual lo que ella devuelve y lista los que están en
+uno de esos lugares, con el ataque que pasa y qué escribir ahí.
+
+Son puntos para revisar. Está comprobado que la función se rompe en ese lugar;
+no se sabe si un visitante controla el dato que llega. No se cuentan las
+funciones que el proyecto declara más de una vez, porque no se sabe a cuál se
+llama, ni los puntos cuyo lugar es desconocido.
+
 ### El arreglo
 
 Para una función rota, el modelo recibe el código, el lugar y la entrada que

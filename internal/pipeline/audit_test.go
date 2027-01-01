@@ -471,3 +471,27 @@ function sanitize_text($x) {
 		t.Errorf("fix does not escape the quotes: %q", o.Fix.Source)
 	}
 }
+
+// TestShare checks that a limit leaves room for the two lists.
+func TestShare(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ named, audit, limit, wantNamed, wantAudit int }{
+		{100, 100, 60, 30, 30},
+		{100, 10, 60, 50, 10},
+		{10, 100, 60, 10, 50},
+		{100, 100, 1, 1, 0},
+		{100, 0, 60, 60, 0},
+		{20, 30, 60, 20, 30},
+		{20, 30, 0, 20, 30},
+	} {
+		named := slices.Repeat([]engine.Candidate{{Function: "named"}}, tt.named)
+		audit := slices.Repeat([]engine.Candidate{{Function: "audit"}}, tt.audit)
+		got := map[string]int{}
+		for _, c := range share(named, audit, tt.limit) {
+			got[c.Function]++
+		}
+		if got["named"] != tt.wantNamed || got["audit"] != tt.wantAudit {
+			t.Errorf("%+v: got %v", tt, got)
+		}
+	}
+}

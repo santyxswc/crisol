@@ -67,13 +67,31 @@ func sameValue(a, b string) bool {
 var runsAlone = regexp.MustCompile(`^\+alert\(1\)\+\w+$`)
 
 // showing says how well an output that breaks the place shows why, so that
-// the report does not quote an attack that only leaves an invalid script.
+// the report does not quote an attack that only leaves an invalid script, as a
+// line break in a string does, when there is a better one.
 func showing(p place.Place, out string) int {
-	switch {
-	case p != place.ScriptValue || runsAlone.MatchString(out):
+	quote := ""
+	switch p {
+	case place.ScriptValue:
+		switch {
+		case runsAlone.MatchString(out):
+			return 3
+		case !strings.Contains(out, "<!--"):
+			return 2
+		}
+		return 1
+	case place.ScriptDouble:
+		quote = `"`
+	case place.ScriptSingle:
+		quote = "'"
+	default:
 		return 3
-	case !strings.Contains(out, "<!--"):
-		return 2
+	}
+	switch {
+	case strings.Contains(out, quote), strings.Contains(strings.ToLower(out), "</script"):
+		return 3
+	case strings.Contains(out, `\`):
+		return 2 // it escapes the quote that ends the string
 	}
 	return 1
 }

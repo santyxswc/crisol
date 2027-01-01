@@ -153,9 +153,8 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 	if cfg.All {
 		// The audit candidates carry no findings, so they must go in before
 		// the cut by Max: they are added after the candidates of the alarms.
-		candidates = append(candidates, auditCandidates(cfg.Root, depIdx, candidates)...)
-	}
-	if cfg.Max > 0 && len(candidates) > cfg.Max {
+		candidates = share(candidates, auditCandidates(cfg.Root, depIdx, candidates), cfg.Max)
+	} else if cfg.Max > 0 && len(candidates) > cfg.Max {
 		candidates = candidates[:cfg.Max]
 	}
 
@@ -188,6 +187,19 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 
 		FragmentsInBody: cfg.FragmentsInBody,
 	}, nil
+}
+
+// share joins the functions that the alarms name and those of the audit, up to
+// a maximum when it is not 0. Each list gets half, and what the other one
+// leaves: most functions with an alarm are not defences, and in a large
+// project they alone would fill the run.
+func share(named, audit []engine.Candidate, limit int) []engine.Candidate {
+	if limit > 0 && len(named)+len(audit) > limit {
+		half := min(len(audit), limit/2)
+		named = named[:min(len(named), limit-half)]
+		audit = audit[:limit-len(named)]
+	}
+	return slices.Concat(named, audit)
 }
 
 // AuditedFile is the name of the file with the verdicts on the functions that
