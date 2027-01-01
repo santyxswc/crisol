@@ -673,3 +673,11 @@ func (i *Idx) FindUnique(name string) (Decl, error) {
 	}
 	return decls[0], nil
 }
+
+// FindAllMethodsForShortClass returns all method declarations for a given
+// short class name and method name, across all namespaces. The class and
+// method names are matched case-insensitively.
+func (i *Idx) FindAllMethodsForShortClass(class, method string) []MethodDecl {
+	key := strings.ToLower(class + "::" + method)
+	return i.methods[key]
+}
