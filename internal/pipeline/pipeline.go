@@ -72,23 +72,24 @@ type Config struct {
 
 // Outcome records the result of processing one candidate parameter.
 type Outcome struct {
-	Function    string               // candidate function name
-	Path        string               // file path where function is declared
-	StartLine   int                  // start line of declaration
-	EndLine     int                  // end line of declaration
-	Findings    int                  // number of XSS findings for this parameter
-	Param       int                  // parameter index (0-based, -1 for receiver)
-	Status      string               // overall status: resists, broken, not-run, etc.
-	Reason      string               // human-readable reason for the status
-	ReasonCode  string               // machine-readable reason code
-	Description propose.Description  // model's description of the function
-	Places      []facts.PlaceVerdict // verdict for each HTML place
-	Fix         *Fix                 // repair attempt result, if any
-	Added       []string             // functions and methods of the project added to run it
-	State       []StateRead          // values of the program that it reads, when the status is needs-state
-	Rule        bool                 // whether a rule was written for this outcome
-	NoRule      string               // missing places preventing rule creation
-	Withdrawn   string               // reason a previously written rule was withdrawn
+	Function     string               // candidate function name
+	Path         string               // file path where function is declared
+	StartLine    int                  // start line of declaration
+	EndLine      int                  // end line of declaration
+	Findings     int                  // number of XSS findings for this parameter
+	Param        int                  // parameter index (0-based, -1 for receiver)
+	Status       string               // overall status: resists, broken, not-run, etc.
+	Reason       string               // human-readable reason for the status
+	ReasonCode   string               // machine-readable reason code
+	Description  propose.Description  // model's description of the function
+	Places       []facts.PlaceVerdict // verdict for each HTML place
+	Fix          *Fix                 // repair attempt result, if any
+	Added        []string             // functions and methods of the project added to run it
+	State        []StateRead          // values of the program that it reads, when the status is needs-state
+	Rule         bool                 // whether a rule was written for this outcome
+	NoRule       string               // missing places preventing rule creation
+	Withdrawn    string               // reason a previously written rule was withdrawn
+	DeclConflict string               // multiple declarations with different bodies prevent rule creation
 }
 
 // Fix records the result of a repair attempt.
@@ -297,22 +298,23 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 	}
 	placeVerdicts := checkPlaces(places, result.Outputs, unknownCount)
 	status := statusOf(placeVerdicts)
-	ruleWritten, noRule := recordFactAndRule(store, cand, param, subj, desc, placeVerdicts)
+	ruleWritten, noRule, declConflict := recordFactAndRule(store, cand, param, subj, desc, placeVerdicts, depIdx)
 	outcome := Outcome{
-		Function:    cand.Function,
-		Path:        cand.Declared.Path,
-		StartLine:   cand.Declared.StartLine,
-		EndLine:     cand.Declared.EndLine,
-		Findings:    findings,
-		Param:       param,
-		Status:      status,
-		Reason:      reasonFromVerdicts(placeVerdicts),
-		ReasonCode:  reasonCodeFromVerdicts(placeVerdicts),
-		Description: desc,
-		Places:      placeVerdicts,
-		Added:       subj.added,
-		Rule:        ruleWritten,
-		NoRule:      noRule,
+		Function:     cand.Function,
+		Path:         cand.Declared.Path,
+		StartLine:    cand.Declared.StartLine,
+		EndLine:      cand.Declared.EndLine,
+		Findings:     findings,
+		Param:        param,
+		Status:       status,
+		Reason:       reasonFromVerdicts(placeVerdicts),
+		ReasonCode:   reasonCodeFromVerdicts(placeVerdicts),
+		Description:  desc,
+		Places:       placeVerdicts,
+		Added:        subj.added,
+		Rule:         ruleWritten,
+		NoRule:       noRule,
+		DeclConflict: declConflict,
 	}
 	if cfg.Repair && cfg.Model != nil && status == "broken" && len(places) > 0 {
 		outcome.Fix = attemptRepair(ctx, cfg, cand, subj, depIdx, desc, places, result.Outputs)
@@ -549,6 +551,8 @@ func tooManyErrors(outputs []bench.Output) string {
 }
 
 // recordFactAndRule stores a fact and decides whether to write a rule.
+// It also checks whether the project declares multiple functions/methods with
+// the same name but different bodies, in which case no rule is written.
 func recordFactAndRule(
 	store *facts.Store,
 	cand engine.Candidate,
@@ -556,7 +560,8 @@ func recordFactAndRule(
 	subj subject,
 	desc propose.Description,
 	placeVerdicts []facts.PlaceVerdict,
-) (bool, string) {
+	depIdx *deps.Idx,
+) (bool, string, string) {
 	fact := facts.Fact{
 		Function:   cand.Function,
 		Path:       cand.Declared.Path,
@@ -570,9 +575,12 @@ func recordFactAndRule(
 		Checked:    time.Now().UTC().Truncate(time.Second),
 	}
 	store.Put(fact)
-	ruleWritten := fact.Holds() && desc.Class != ClassUntold && desc.Class != "none" && desc.Class != "insufficient"
+
+	// Check for multiple declarations with different bodies before writing a rule.
+	declConflict := checkDeclarationConflict(cand, subj, depIdx)
+	ruleWritten := fact.Holds() && desc.Class != ClassUntold && desc.Class != "none" && desc.Class != "insufficient" && declConflict == ""
 	var noRule string
-	if statusOf(placeVerdicts) == "resists" && !ruleWritten {
+	if statusOf(placeVerdicts) == "resists" && !ruleWritten && declConflict == "" {
 		requiredPlaces := map[string]bool{"html-body": true, "attr-double": true, "attr-single": true}
 		var missingPlaces []string
 		for _, pv := range placeVerdicts {
@@ -584,7 +592,45 @@ func recordFactAndRule(
 			noRule = strings.Join(missingPlaces, ", ")
 		}
 	}
-	return ruleWritten, noRule
+	return ruleWritten, noRule, declConflict
+}
+
+// checkDeclarationConflict checks if the project declares multiple functions
+// or methods with the same name but different bodies. For a function, it
+// counts all declarations with that name (case-insensitive, with or without
+// namespace prefix). For a static method, it counts all classes with the same
+// short class name that declare a method with that name. If more than one
+// declaration exists and their texts are not identical (after trimming
+// whitespace), it returns a Spanish reason string. Otherwise it returns "".
+func checkDeclarationConflict(cand engine.Candidate, subj subject, depIdx *deps.Idx) string {
+	if subj.method {
+		// Static method: find all methods with the same name in classes with the same short name.
+		methods := depIdx.FindAllMethodsForShortClass(subj.class, subj.declaredName())
+		if len(methods) <= 1 {
+			return ""
+		}
+		// Compare trimmed source texts.
+		first := strings.TrimSpace(methods[0].Source)
+		for _, m := range methods[1:] {
+			if strings.TrimSpace(m.Source) != first {
+				return fmt.Sprintf("el proyecto declara %d métodos con este nombre y solo se probó uno: sus alarmas se mantienen", len(methods))
+			}
+		}
+		return ""
+	}
+	// Function: find all declarations with the same name (case-insensitive).
+	decls := depIdx.Find(subj.declaredName())
+	if len(decls) <= 1 {
+		return ""
+	}
+	// Compare trimmed source texts.
+	first := strings.TrimSpace(decls[0].Source)
+	for _, d := range decls[1:] {
+		if strings.TrimSpace(d.Source) != first {
+			return fmt.Sprintf("el proyecto declara %d funciones con este nombre y solo se probó una: sus alarmas se mantienen", len(decls))
+		}
+	}
+	return ""
 }
 
 // countXSSFindingsForParam counts XSS findings that involve the given parameter.

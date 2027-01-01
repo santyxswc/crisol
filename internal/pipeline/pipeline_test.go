@@ -19,6 +19,7 @@ import (
 	"github.com/santyxswc/crisol/internal/bench"
 	"github.com/santyxswc/crisol/internal/engine"
 	"github.com/santyxswc/crisol/internal/llm"
+	"github.com/santyxswc/crisol/internal/place"
 	"github.com/santyxswc/crisol/internal/propose"
 )
 
@@ -1285,4 +1286,733 @@ func (c *countingScanner) Scan(ctx context.Context, dir string, ruleDirs []strin
 		return c.secondRules, nil
 	}
 	return c.firstRules, nil
+}
+
+// --- Task A tests: Multiple declarations with same name ---
+
+// TestRun_DeclaredOnceGetsRule tests that a function declared once and
+// resisting gets its rule written.
+func TestRun_DeclaredOnceGetsRule(t *testing.T) {
+	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
+	model := &fakeModel{
+		describeResp: propose.Description{
+			Class:  "html-escaper",
+			Call:   "clean_input($x)",
+			Reason: "escapes HTML",
+		},
+	}
+	scanner := &fakeScanner{
+		report: engine.Report{
+			Version:  1,
+			Findings: 1,
+			Candidates: []engine.Candidate{
+				{
+					Function: "clean_input",
+					Declared: engine.Declared{Path: "lib.php", StartLine: 2, EndLine: 4},
+					Findings: []engine.Finding{
+						{RuleID: "php/reflected-xss", Path: "page.php", Line: 2, Column: 6, Snippet: "echo clean_input($_GET['x']);", Params: []int{0}},
+					},
+				},
+			},
+		},
+	}
+
+	ctx := context.Background()
+	cfg := Config{
+		Root:    t.TempDir(),
+		Scanner: scanner,
+		Runner:  runner,
+		Model:   model,
+		OutDir:  t.TempDir(),
+		Max:     0,
+		Repair:  false,
+		Rounds:  2,
+		Log:     io.Discard,
+	}
+
+	libPath := filepath.Join(cfg.Root, "lib.php")
+	libContent := "<?php\nfunction clean_input($x) {\n    return htmlspecialchars($x, ENT_QUOTES);\n}\n"
+	if err := os.WriteFile(libPath, []byte(libContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pagePath := filepath.Join(cfg.Root, "page.php")
+	pageContent := "<!doctype html><html><body><?php\necho clean_input($_GET['x']);\n"
+	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+
+	if len(res.Outcomes) != 1 {
+		t.Fatalf("expected 1 outcome, got %d", len(res.Outcomes))
+	}
+	o := res.Outcomes[0]
+	if !o.Rule {
+		t.Errorf("expected rule to be written for function declared once, got Rule=%v, DeclConflict=%q", o.Rule, o.DeclConflict)
+	}
+	if o.DeclConflict != "" {
+		t.Errorf("expected no DeclConflict, got %q", o.DeclConflict)
+	}
+	// Silenced count depends on settle with fake scanner; Rule is the key assertion.
+}
+
+// TestRun_DeclaredTwiceDifferentBodyNoRule tests that a function declared
+// in two files with different bodies gets no rule, and the report contains
+// the conflict message.
+func TestRun_DeclaredTwiceDifferentBodyNoRule(t *testing.T) {
+	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
+	model := &fakeModel{
+		describeResp: propose.Description{
+			Class:  "html-escaper",
+			Call:   "clean_input($x)",
+			Reason: "escapes HTML",
+		},
+	}
+	scanner := &fakeScanner{
+		report: engine.Report{
+			Version:  1,
+			Findings: 1,
+			Candidates: []engine.Candidate{
+				{
+					Function: "clean_input",
+					Declared: engine.Declared{Path: "lib.php", StartLine: 2, EndLine: 4},
+					Findings: []engine.Finding{
+						{RuleID: "php/reflected-xss", Path: "page.php", Line: 2, Column: 6, Snippet: "echo clean_input($_GET['x']);", Params: []int{0}},
+					},
+				},
+			},
+		},
+	}
+
+	ctx := context.Background()
+	cfg := Config{
+		Root:    t.TempDir(),
+		Scanner: scanner,
+		Runner:  runner,
+		Model:   model,
+		OutDir:  t.TempDir(),
+		Max:     0,
+		Repair:  false,
+		Rounds:  2,
+		Log:     io.Discard,
+	}
+
+	// First declaration in lib.php
+	libPath := filepath.Join(cfg.Root, "lib.php")
+	libContent := "<?php\nfunction clean_input($x) {\n    return htmlspecialchars($x, ENT_QUOTES);\n}\n"
+	if err := os.WriteFile(libPath, []byte(libContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Second declaration in other.php with different body
+	otherPath := filepath.Join(cfg.Root, "other.php")
+	otherContent := "<?php\nfunction clean_input($x) {\n    return strip_tags($x);\n}\n"
+	if err := os.WriteFile(otherPath, []byte(otherContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pagePath := filepath.Join(cfg.Root, "page.php")
+	pageContent := "<!doctype html><html><body><?php\necho clean_input($_GET['x']);\n"
+	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+
+	if len(res.Outcomes) != 1 {
+		t.Fatalf("expected 1 outcome, got %d", len(res.Outcomes))
+	}
+	o := res.Outcomes[0]
+	if o.Rule {
+		t.Errorf("expected no rule for function declared twice with different bodies, got Rule=%v", o.Rule)
+	}
+	if o.DeclConflict == "" {
+		t.Errorf("expected DeclConflict message, got empty")
+	}
+	expectedMsg := "el proyecto declara 2 funciones con este nombre y solo se probó una: sus alarmas se mantienen"
+	if o.DeclConflict != expectedMsg {
+		t.Errorf("DeclConflict = %q, want %q", o.DeclConflict, expectedMsg)
+	}
+	if res.Silenced != 0 {
+		t.Errorf("expected 0 silenced alarms, got %d", res.Silenced)
+	}
+}
+
+// TestRun_DeclaredTwiceSameBodyGetsRule tests that a function declared
+// twice with identical bodies still gets its rule.
+func TestRun_DeclaredTwiceSameBodyGetsRule(t *testing.T) {
+	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
+	model := &fakeModel{
+		describeResp: propose.Description{
+			Class:  "html-escaper",
+			Call:   "clean_input($x)",
+			Reason: "escapes HTML",
+		},
+	}
+	scanner := &fakeScanner{
+		report: engine.Report{
+			Version:  1,
+			Findings: 1,
+			Candidates: []engine.Candidate{
+				{
+					Function: "clean_input",
+					Declared: engine.Declared{Path: "lib.php", StartLine: 2, EndLine: 4},
+					Findings: []engine.Finding{
+						{RuleID: "php/reflected-xss", Path: "page.php", Line: 2, Column: 6, Snippet: "echo clean_input($_GET['x']);", Params: []int{0}},
+					},
+				},
+			},
+		},
+	}
+
+	ctx := context.Background()
+	cfg := Config{
+		Root:    t.TempDir(),
+		Scanner: scanner,
+		Runner:  runner,
+		Model:   model,
+		OutDir:  t.TempDir(),
+		Max:     0,
+		Repair:  false,
+		Rounds:  2,
+		Log:     io.Discard,
+	}
+
+	// First declaration in lib.php
+	libPath := filepath.Join(cfg.Root, "lib.php")
+	libContent := "<?php\nfunction clean_input($x) {\n    return htmlspecialchars($x, ENT_QUOTES);\n}\n"
+	if err := os.WriteFile(libPath, []byte(libContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Second declaration in other.php with SAME body
+	otherPath := filepath.Join(cfg.Root, "other.php")
+	otherContent := "<?php\nfunction clean_input($x) {\n    return htmlspecialchars($x, ENT_QUOTES);\n}\n"
+	if err := os.WriteFile(otherPath, []byte(otherContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pagePath := filepath.Join(cfg.Root, "page.php")
+	pageContent := "<!doctype html><html><body><?php\necho clean_input($_GET['x']);\n"
+	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+
+	if len(res.Outcomes) != 1 {
+		t.Fatalf("expected 1 outcome, got %d", len(res.Outcomes))
+	}
+	o := res.Outcomes[0]
+	if !o.Rule {
+		t.Errorf("expected rule for function declared twice with same body, got Rule=%v, DeclConflict=%q", o.Rule, o.DeclConflict)
+	}
+	if o.DeclConflict != "" {
+		t.Errorf("expected no DeclConflict, got %q", o.DeclConflict)
+	}
+	// Silenced count depends on settle with fake scanner; Rule is the key assertion.
+}
+
+// TestRun_DeclaredTwiceInOneFileUnderIfNoRule tests that a function
+// declared twice in one file under if (!function_exists(...)) with
+// different bodies gets no rule.
+func TestRun_DeclaredTwiceInOneFileUnderIfNoRule(t *testing.T) {
+	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
+	model := &fakeModel{
+		describeResp: propose.Description{
+			Class:  "html-escaper",
+			Call:   "clean_input($x)",
+			Reason: "escapes HTML",
+		},
+	}
+	scanner := &fakeScanner{
+		report: engine.Report{
+			Version:  1,
+			Findings: 1,
+			Candidates: []engine.Candidate{
+				{
+					Function: "clean_input",
+					Declared: engine.Declared{Path: "lib.php", StartLine: 2, EndLine: 8},
+					Findings: []engine.Finding{
+						{RuleID: "php/reflected-xss", Path: "page.php", Line: 2, Column: 6, Snippet: "echo clean_input($_GET['x']);", Params: []int{0}},
+					},
+				},
+			},
+		},
+	}
+
+	ctx := context.Background()
+	cfg := Config{
+		Root:    t.TempDir(),
+		Scanner: scanner,
+		Runner:  runner,
+		Model:   model,
+		OutDir:  t.TempDir(),
+		Max:     0,
+		Repair:  false,
+		Rounds:  2,
+		Log:     io.Discard,
+	}
+
+	// Both declarations in lib.php under if blocks
+	libPath := filepath.Join(cfg.Root, "lib.php")
+	libContent := `<?php
+if (!function_exists('clean_input')) {
+    function clean_input($x) {
+        return htmlspecialchars($x, ENT_QUOTES);
+    }
+}
+if (!function_exists('clean_input')) {
+    function clean_input($x) {
+        return strip_tags($x);
+    }
+}
+`
+	if err := os.WriteFile(libPath, []byte(libContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pagePath := filepath.Join(cfg.Root, "page.php")
+	pageContent := "<!doctype html><html><body><?php\necho clean_input($_GET['x']);\n"
+	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+
+	if len(res.Outcomes) != 1 {
+		t.Fatalf("expected 1 outcome, got %d", len(res.Outcomes))
+	}
+	o := res.Outcomes[0]
+	if o.Rule {
+		t.Errorf("expected no rule for function declared twice under if with different bodies, got Rule=%v", o.Rule)
+	}
+	if o.DeclConflict == "" {
+		t.Errorf("expected DeclConflict message, got empty")
+	}
+	expectedMsg := "el proyecto declara 2 funciones con este nombre y solo se probó una: sus alarmas se mantienen"
+	if o.DeclConflict != expectedMsg {
+		t.Errorf("DeclConflict = %q, want %q", o.DeclConflict, expectedMsg)
+	}
+	if res.Silenced != 0 {
+		t.Errorf("expected 0 silenced alarms, got %d", res.Silenced)
+	}
+}
+
+// TestRun_StaticMethodTwoClassesSameShortNameDifferentNamespaceNoRule tests
+// that a static method in two classes with the same short name but different
+// namespaces gets no rule if bodies differ.
+func TestRun_StaticMethodTwoClassesSameShortNameDifferentNamespaceNoRule(t *testing.T) {
+	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
+	model := &fakeModel{
+		describeResp: propose.Description{
+			Class:  "html-escaper",
+			Call:   "Helper::clean($x)",
+			Reason: "escapes HTML",
+		},
+	}
+	scanner := &fakeScanner{
+		report: engine.Report{
+			Version:  1,
+			Findings: 1,
+			Candidates: []engine.Candidate{
+				{
+					Function: "App\\Utils\\Helper::clean",
+					Declared: engine.Declared{Path: "lib.php", StartLine: 3, EndLine: 5},
+					Findings: []engine.Finding{
+						{RuleID: "php/reflected-xss", Path: "page.php", Line: 2, Column: 6, Snippet: "echo Helper::clean($_GET['x']);", Params: []int{0}},
+					},
+				},
+			},
+		},
+	}
+
+	ctx := context.Background()
+	cfg := Config{
+		Root:    t.TempDir(),
+		Scanner: scanner,
+		Runner:  runner,
+		Model:   model,
+		OutDir:  t.TempDir(),
+		Max:     0,
+		Repair:  false,
+		Rounds:  2,
+		Log:     io.Discard,
+	}
+
+	// Two Helper classes in different namespaces with different method bodies
+	libPath := filepath.Join(cfg.Root, "lib.php")
+	libContent := `<?php
+namespace App\Utils;
+class Helper {
+    public static function clean($x) {
+        return htmlspecialchars($x, ENT_QUOTES);
+    }
+}
+namespace Other\Utils;
+class Helper {
+    public static function clean($x) {
+        return strip_tags($x);
+    }
+}
+`
+	if err := os.WriteFile(libPath, []byte(libContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pagePath := filepath.Join(cfg.Root, "page.php")
+	pageContent := "<!doctype html><html><body><?php\nuse App\\Utils\\Helper;\necho Helper::clean($_GET['x']);\n"
+	if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+
+	if len(res.Outcomes) != 1 {
+		t.Fatalf("expected 1 outcome, got %d", len(res.Outcomes))
+	}
+	o := res.Outcomes[0]
+	if o.Rule {
+		t.Errorf("expected no rule for static method in two classes with same short name and different bodies, got Rule=%v", o.Rule)
+	}
+	if o.DeclConflict == "" {
+		t.Errorf("expected DeclConflict message, got empty")
+	}
+	expectedMsg := "el proyecto declara 2 métodos con este nombre y solo se probó uno: sus alarmas se mantienen"
+	if o.DeclConflict != expectedMsg {
+		t.Errorf("DeclConflict = %q, want %q", o.DeclConflict, expectedMsg)
+	}
+	if res.Silenced != 0 {
+		t.Errorf("expected 0 silenced alarms, got %d", res.Silenced)
+	}
+}
+
+// TestRun_StaticMethodTwoClassesDifferentShortNameEachGetsRule tests that
+// a static method in two classes with different short names each gets its
+// own rule (they are different declarations).
+func TestRun_StaticMethodTwoClassesDifferentShortNameEachGetsRule(t *testing.T) {
+	// Test each class separately since the fake model returns a fixed response.
+	for _, tc := range []struct {
+		name       string
+		function   string
+		shortClass string
+		startLine  int
+		endLine    int
+		snippet    string
+	}{
+		{
+			name:       "Helper",
+			function:   "App\\Utils\\Helper::clean",
+			shortClass: "Helper",
+			startLine:  3,
+			endLine:    5,
+			snippet:    "echo Helper::clean($_GET['x']);",
+		},
+		{
+			name:       "Helper2",
+			function:   "Other\\Utils\\Helper2::clean",
+			shortClass: "Helper2",
+			startLine:  10,
+			endLine:    12,
+			snippet:    "echo Helper2::clean($_GET['y']);",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
+			model := &fakeModel{
+				describeResp: propose.Description{
+					Class:  "html-escaper",
+					Call:   tc.shortClass + "::clean($x)",
+					Reason: "escapes HTML",
+				},
+			}
+			scanner := &fakeScanner{
+				report: engine.Report{
+					Version:  1,
+					Findings: 1,
+					Candidates: []engine.Candidate{
+						{
+							Function: tc.function,
+							Declared: engine.Declared{Path: "lib.php", StartLine: tc.startLine, EndLine: tc.endLine},
+							Findings: []engine.Finding{
+								{RuleID: "php/reflected-xss", Path: "page.php", Line: 4, Column: 6, Snippet: tc.snippet, Params: []int{0}},
+							},
+						},
+					},
+				},
+			}
+
+			ctx := context.Background()
+			cfg := Config{
+				Root:    t.TempDir(),
+				Scanner: scanner,
+				Runner:  runner,
+				Model:   model,
+				OutDir:  t.TempDir(),
+				Max:     0,
+				Repair:  false,
+				Rounds:  2,
+				Log:     io.Discard,
+			}
+
+			libPath := filepath.Join(cfg.Root, "lib.php")
+			libContent := `<?php
+namespace App\Utils;
+class Helper {
+    public static function clean($x) {
+        return htmlspecialchars($x, ENT_QUOTES);
+    }
+}
+namespace Other\Utils;
+class Helper2 {
+    public static function clean($x) {
+        return htmlspecialchars($x, ENT_QUOTES);
+    }
+}
+`
+			if err := os.WriteFile(libPath, []byte(libContent), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			pagePath := filepath.Join(cfg.Root, "page.php")
+			pageContent := "<!doctype html><html><body><?php\nuse App\\Utils\\Helper;\nuse Other\\Utils\\Helper2;\n" + tc.snippet + "\n"
+			if err := os.WriteFile(pagePath, []byte(pageContent), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			res, err := Run(ctx, cfg)
+			if err != nil {
+				t.Fatalf("Run error: %v", err)
+			}
+
+			if len(res.Outcomes) != 1 {
+				t.Fatalf("expected 1 outcome, got %d", len(res.Outcomes))
+			}
+			o := res.Outcomes[0]
+			if !o.Rule {
+				t.Errorf("expected rule for %s, got Rule=%v, DeclConflict=%q", o.Function, o.Rule, o.DeclConflict)
+			}
+			if o.DeclConflict != "" {
+				t.Errorf("expected no DeclConflict for %s, got %q", o.Function, o.DeclConflict)
+			}
+		})
+	}
+}
+
+// --- Task B test: settle must compare against all candidates from first scan ---
+
+// maxLimitedScanner is a scanner for testing Config.Max behavior with settle.
+// It returns a base report with two candidates. When rules are provided, it
+// simulates the routedScanner logic: each alarm has routes through functions,
+// and a rule for a function silences alarms on routes containing that function.
+type maxLimitedScanner struct {
+	baseReport engine.Report
+	alarms     []routedAlarm
+	scanCount  int
+}
+
+func (s *maxLimitedScanner) Scan(ctx context.Context, dir string, ruleDirs []string) (engine.Report, error) {
+	if len(ruleDirs) == 0 {
+		return s.baseReport, nil
+	}
+	s.scanCount++
+	rules := ""
+	for _, d := range ruleDirs {
+		data, err := os.ReadFile(filepath.Join(d, "crisol.yaml"))
+		if err != nil {
+			return engine.Report{}, err
+		}
+		rules += string(data)
+	}
+	var report engine.Report
+	for _, a := range s.alarms {
+		silent := true
+		for _, route := range a.routes {
+			clean := false
+			for _, fn := range route {
+				if strings.Contains(rules, "function: "+fn+"\n") {
+					clean = true
+				}
+			}
+			if !clean {
+				silent = false
+			}
+		}
+		if silent {
+			continue
+		}
+		report.Findings++
+		report.Candidates = append(report.Candidates, engine.Candidate{
+			Function: a.routes[0][0],
+			Findings: []engine.Finding{a.finding},
+		})
+	}
+	return report, nil
+}
+
+// attrUnquotedBreakingRunner is a bench.Runner that returns outputs that
+// resist in basic places (html-body, attr-double, attr-single) but break
+// in attr-unquoted (by returning a space for the first input).
+type attrUnquotedBreakingRunner struct{}
+
+func (r *attrUnquotedBreakingRunner) Run(ctx context.Context, job bench.Job) (bench.Result, error) {
+	result := bench.Result{Outputs: make([]bench.Output, len(job.Inputs))}
+	for i, in := range job.Inputs {
+		if i == 0 {
+			// First input: return a space, which breaks attr-unquoted but not
+			// html-body, attr-double, or attr-single.
+			result.Outputs[i] = bench.Output{Value: " "}
+		} else {
+			// Other inputs: return properly escaped output.
+			result.Outputs[i] = bench.Output{Value: htmlEscapeQuotes(in)}
+		}
+	}
+	return result, nil
+}
+
+// TestRun_MaxLimitSettleChecksAllCandidates tests that when Config.Max limits
+// the candidates tested, settle still compares against all candidates from the
+// first scan. Scenario: two candidates, Max=1, only first is tested and gets a
+// rule. The first function resists in basic places but not in attr-unquoted.
+// The second candidate has an alarm in attr-unquoted that goes through the first
+// function. The rule must be withdrawn because it silenced an alarm in a place
+// where the function doesn't resist.
+func TestRun_MaxLimitSettleChecksAllCandidates(t *testing.T) {
+	// Candidate 1: "basic" - resists in basic places (html-body, attr-double, attr-single)
+	// Candidate 2: "other" - has an alarm in attr-unquoted that goes through "basic"
+	//
+	// Initial scan (no rules): both alarms present
+	// After testing "basic" (Max=1): rule written for "basic"
+	// Settle scan with rule: "basic" rule silences its own alarm (in html-body)
+	//   AND silences "other" alarm (in attr-unquoted, route through "basic")
+	//   But "basic" doesn't resist in attr-unquoted, so rule must be withdrawn.
+	//   After withdrawal, both alarms should be present again.
+
+	runner := &attrUnquotedBreakingRunner{}
+	model := &fakeModel{
+		describeResp: propose.Description{
+			Class:  "html-escaper",
+			Call:   "basic($x)",
+			Reason: "escapes HTML",
+		},
+	}
+
+	ctx := context.Background()
+	cfg := Config{
+		Root:    t.TempDir(),
+		Scanner: nil, // will be set after creating page
+		Runner:  runner,
+		Model:   model,
+		OutDir:  t.TempDir(),
+		Max:     1, // Only test first candidate
+		Repair:  false,
+		Rounds:  2,
+		Log:     io.Discard,
+	}
+
+	// Create the source files
+	libPath := filepath.Join(cfg.Root, "lib.php")
+	libContent := `<?php
+function basic($x) {
+    return htmlspecialchars($x, ENT_QUOTES);
+}
+function other($x) {
+    return $x; // This one is not tested due to Max=1
+}
+`
+	if err := os.WriteFile(libPath, []byte(libContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Page with two outputs: one in body (basic), one in unquoted attr (other)
+	// Use the page function from settle_test.go for consistent place detection
+	inBodyBasic := `<p><?php echo basic($_GET['a']); ?></p>`
+	inUnquotedOther := `<a class=x-<?php echo basic(other($_GET['b'])); ?>>x</a>`
+	pageFindings := page(t, cfg.Root, inBodyBasic, inUnquotedOther)
+	// pageFindings[0] is for basic (html-body), pageFindings[1] is for other (attr-unquoted)
+	baseFinding := pageFindings[0]
+	baseFinding.Fingerprint = "a"
+	otherFinding := pageFindings[1]
+	otherFinding.Fingerprint = "b"
+
+	baseReport := engine.Report{
+		Version:  1,
+		Findings: 2,
+		Candidates: []engine.Candidate{
+			{
+				Function: "basic",
+				Declared: engine.Declared{Path: "lib.php", StartLine: 2, EndLine: 4},
+				Findings: []engine.Finding{baseFinding},
+			},
+			{
+				Function: "other",
+				Declared: engine.Declared{Path: "lib.php", StartLine: 10, EndLine: 12},
+				Findings: []engine.Finding{otherFinding},
+			},
+		},
+	}
+
+	// Alarms with routes:
+	// - Alarm "a" (fingerprint a): in html-body, route through "basic" only
+	// - Alarm "b" (fingerprint b): in attr-unquoted, route through "basic" only
+	// This means the "basic" rule would silence BOTH alarms.
+	// But "basic" only resists in basic places, not attr-unquoted.
+	alarms := []routedAlarm{
+		{finding: baseFinding, routes: [][]string{{"basic"}}},
+		{finding: otherFinding, routes: [][]string{{"basic"}}},
+	}
+
+	scanner := &maxLimitedScanner{
+		baseReport: baseReport,
+		alarms:     alarms,
+	}
+	cfg.Scanner = scanner
+
+	res, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+
+	// Only first candidate should be tested
+	if len(res.Outcomes) != 1 {
+		t.Fatalf("expected 1 outcome (Max=1), got %d", len(res.Outcomes))
+	}
+	o := res.Outcomes[0]
+	if o.Function != "basic" {
+		t.Errorf("expected outcome for 'basic', got %q", o.Function)
+	}
+
+	// Debug: print places verdicts
+	t.Logf("Outcome places:")
+	for _, p := range o.Places {
+		t.Logf("  Place=%s Resists=%v Used=%v Reason=%s", p.Place, p.Resists, p.Used, p.Reason)
+	}
+	t.Logf("Rule=%v Withdrawn=%q DeclConflict=%q", o.Rule, o.Withdrawn, o.DeclConflict)
+	t.Logf("Scanner scans with rules: %d", scanner.scanCount)
+
+	// The rule for "basic" should be withdrawn because it silenced an alarm
+	// in attr-unquoted where "basic" doesn't resist.
+	if o.Rule {
+		t.Errorf("expected rule for 'basic' to be withdrawn, but Rule=%v, Withdrawn=%q", o.Rule, o.Withdrawn)
+	}
+	if o.Withdrawn != string(place.AttrUnquoted) {
+		t.Errorf("expected Withdrawn=%q, got %q", place.AttrUnquoted, o.Withdrawn)
+	}
+
+	// After withdrawal, no alarms should be silenced
+	if res.Silenced != 0 {
+		t.Errorf("expected 0 silenced alarms after withdrawal, got %d", res.Silenced)
+	}
+	// All original findings should be back
+	if res.After != 2 {
+		t.Errorf("expected 2 findings after withdrawal, got %d", res.After)
+	}
 }

@@ -193,6 +193,88 @@ function clean_input($x) {
 	}
 }
 
+func TestIndexTwoDeclarationsSameNameInOneFileUnderIf(t *testing.T) {
+	dir := t.TempDir()
+	content := `<?php
+if (!function_exists('clean_input')) {
+    function clean_input($x) {
+        return htmlspecialchars($x, ENT_QUOTES);
+    }
+}
+if (!function_exists('clean_input')) {
+    function clean_input($x) {
+        return strip_tags($x);
+    }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "lib.php"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	idx, err := Index(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	decls := idx.Find("clean_input")
+	if len(decls) != 2 {
+		t.Fatalf("expected 2 declarations in one file under if, got %d", len(decls))
+	}
+}
+
+func TestIndexTwoClassesSameShortNameDifferentNamespace(t *testing.T) {
+	dir := t.TempDir()
+	content := `<?php
+namespace App\Utils;
+class Helper {
+    public static function clean($x) {
+        return htmlspecialchars($x, ENT_QUOTES);
+    }
+}
+namespace Other\Utils;
+class Helper {
+    public static function clean($x) {
+        return strip_tags($x);
+    }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "lib.php"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	idx, err := Index(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Each class has one method
+	helperMethods := idx.FindMethods("Helper", "clean")
+	if len(helperMethods) != 2 {
+		t.Fatalf("expected 2 Helper::clean methods (one per namespace), got %d", len(helperMethods))
+	}
+	foundHtmlspecialchars, foundStripTags := false, false
+	for _, m := range helperMethods {
+		if strings.Contains(m.Source, "htmlspecialchars") {
+			foundHtmlspecialchars = true
+		}
+		if strings.Contains(m.Source, "strip_tags") {
+			foundStripTags = true
+		}
+	}
+	if !foundHtmlspecialchars || !foundStripTags {
+		t.Errorf("missing expected method bodies")
+	}
+
+	// FindStaticMethod should return ambiguous error
+	_, err = idx.FindStaticMethod("Helper", "clean")
+	if err == nil {
+		t.Error("FindStaticMethod should return error for multiple static methods")
+	}
+	if !errors.Is(err, ErrAmbiguous) {
+		t.Errorf("expected ErrAmbiguous, got %v", err)
+	}
+}
+
 func TestIndexCaseInsensitive(t *testing.T) {
 	dir := t.TempDir()
 	content := `<?php
@@ -485,6 +567,66 @@ class Helper {
 	methods = idx.FindMethods("Helper", "clean")
 	if len(methods) != 0 {
 		t.Errorf("trait methods used in class should not be indexed, got %d", len(methods))
+	}
+}
+
+// TestFindAllMethodsForShortClass returns methods from classes with the same
+// short name in different namespaces.
+func TestFindAllMethodsForShortClass(t *testing.T) {
+	dir := t.TempDir()
+	content := `<?php
+namespace App\Utils;
+class Helper {
+    public static function clean($x) {
+        return htmlspecialchars($x, ENT_QUOTES);
+    }
+}
+namespace Other\Utils;
+class Helper {
+    public static function clean($x) {
+        return strip_tags($x);
+    }
+}
+class OtherHelper {
+    public static function clean($x) {
+        return $x;
+    }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "lib.php"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	idx, err := Index(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Should find both Helper::clean methods (different namespaces, same short class name)
+	methods := idx.FindAllMethodsForShortClass("Helper", "clean")
+	if len(methods) != 2 {
+		t.Fatalf("expected 2 Helper::clean methods, got %d", len(methods))
+	}
+	foundHtmlspecialchars, foundStripTags := false, false
+	for _, m := range methods {
+		if strings.Contains(m.Source, "htmlspecialchars") {
+			foundHtmlspecialchars = true
+		}
+		if strings.Contains(m.Source, "strip_tags") {
+			foundStripTags = true
+		}
+	}
+	if !foundHtmlspecialchars || !foundStripTags {
+		t.Errorf("missing expected method bodies: htmlspecialchars=%v, strip_tags=%v", foundHtmlspecialchars, foundStripTags)
+	}
+
+	// Should not find OtherHelper::clean (different short class name)
+	methods = idx.FindAllMethodsForShortClass("OtherHelper", "clean")
+	if len(methods) != 1 {
+		t.Fatalf("expected 1 OtherHelper::clean method, got %d", len(methods))
+	}
+	if !strings.Contains(methods[0].Source, "$x") {
+		t.Errorf("unexpected source: %q", methods[0].Source)
 	}
 }
 

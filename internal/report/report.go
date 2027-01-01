@@ -200,6 +200,8 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 		for _, o := range resistOutcomes {
 			if o.Withdrawn != "" {
 				buf.WriteString(fmt.Sprintf("`%s`: regla retirada. Silenciaba, sola o junto con otras, una alarma en %s. Sus alarmas se mantienen.\n\n", o.Function, withdrawnPlace(o.Withdrawn)))
+			} else if !o.Rule && o.DeclConflict != "" {
+				buf.WriteString(fmt.Sprintf("`%s` %s.\n\n", o.Function, o.DeclConflict))
 			} else if !o.Rule && o.NoRule != "" {
 				buf.WriteString(fmt.Sprintf("`%s` resiste donde se usa hoy, pero no en %s. Una regla la silenciaría en todo el proyecto, así que no se escribe y sus alarmas se mantienen.\n\n", o.Function, placeLabels(o.NoRule)))
 			}
