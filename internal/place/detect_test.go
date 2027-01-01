@@ -55,8 +55,10 @@ func TestDetectLiteralsBefore(t *testing.T) {
 	runCases(t, []detectCase{
 		{"text, tag in single quotes", `<?php echo '<script>'; ?><?= $x ?>`, Unknown},
 		{"text, tag in double quotes", `<?php echo "<a title='"; ?><?= $x ?>`, Unknown},
-		{"text, tag in a heredoc", "<?php echo <<<A\n<b>\nA;\n?><?= $x ?>", Unknown},
-		{"text, tag in a nowdoc", "<?php echo <<<'A'\n<b>\n  A;\n?><?= $x ?>", Unknown},
+		{"text, open tag in a heredoc", "<?php echo <<<A\n<b title='\nA;\n?><?= $x ?>", Unknown},
+		{"text, whole tag in a heredoc", "<?php echo <<<A\n<b>\nA;\n?><?= $x ?>", HTMLBody},
+		{"text, open tag in a nowdoc", "<?php echo <<<'A'\n<b \n  A;\n?><?= $x ?>", Unknown},
+		{"text, whole tag in a nowdoc", "<?php echo <<<'A'\n<b>\n  A;\n?><?= $x ?>", HTMLBody},
 		{"text, tag as an escape", `<?php echo "\x3cscript>"; ?><?= $x ?>`, Unknown},
 		{"text, tag as an octal escape", `<?php echo "\74script>"; ?><?= $x ?>`, Unknown},
 		{"text, tag as a code point", `<?php echo "\u{3c}script>"; ?><?= $x ?>`, Unknown},
@@ -120,18 +122,23 @@ func TestDetectEndOfBlock(t *testing.T) {
 // test, up to its end and no further.
 func TestDetectStatement(t *testing.T) {
 	runCases(t, []detectCase{
-		{"tag before the data", `<?php echo '<b>' . esc($x); ?>`, Unknown},
-		{"tag after the data", `<?php echo esc($x) . '</b>'; ?>`, Unknown},
-		{"tag before the position", `<?php echo '<b>' . @esc($x); ?>`, Unknown},
+		{"tag before the data", `<?php echo '<b>' . esc($x); ?>`, HTMLBody},
+		{"tag after the data", `<?php echo esc($x) . '</b>'; ?>`, HTMLBody},
+		{"open tag before the position", `<?php echo '<b title="' . @esc($x); ?>`, Unknown},
+		{"tag after the position", `<?php echo 'a' . @esc($x) . '</b>'; ?>`, Unknown},
 		{"handler before the data", `<p <?php echo "onclick='" . f($x); ?>>`, Unknown},
-		{"quote in an attribute", `<p title="<?php echo $x . '" id="'; ?>">`, Unknown},
-		{"short echo", `<?= '<b>' . $x ?>`, Unknown},
-		{"heredoc", "<?php echo <<<A\n<b>$x</b>\nA; ?>", Unknown},
+		{"quote in an attribute after the data", `<p title="<?php echo $x . '" id="'; ?>">`, AttrDouble},
+		{"quote in an attribute, in an argument", `<p title="<?php echo f($x, '" id="'); ?>">`, Unknown},
+		{"short echo", `<?= '<b>' . $x ?>`, HTMLBody},
+		{"short echo of a script", `<?= '<script>' . $x ?>`, Unknown},
+		{"heredoc", "<?php echo <<<A\n<b>$x</b>\nA; ?>", HTMLBody},
+		{"heredoc with a tag name", "<?php echo <<<A\n<$x>\nA; ?>", Unknown},
 		{"harmless literals", `<?php echo 'Name: ' . esc($_GET['n'] ?? ''); ?>`, HTMLBody},
 		{"next statement", `<?php @echo $x; $b = '<b>'; ?>`, HTMLBody},
 		{"no semicolon", `<?php echo $x ?><b>`, HTMLBody},
 		{"semicolon in a closure", `<?php @echo g(function ($a) { f(); return '<b>'; }, $x); ?>`, Unknown},
-		{"semicolon in a string", `<?php @echo ';' . $x . '<b>'; ?>`, Unknown},
+		{"semicolon in a string", `<p title="<?php @echo ';' . $x . '"'; ?>>`, AttrDouble},
+		{"semicolon in a string before the data", `<p title="<?php @echo ';' . f('"') . $x; ?>">`, Unknown},
 		{"inside a block of code", `<?php if ($a) { @echo $x; } else { $b = '<'; } ?>`, HTMLBody},
 	})
 }
@@ -379,12 +386,207 @@ func TestDetectExample(t *testing.T) {
 	}
 }
 
+// TestLocateStatement: the literals that an echo writes before the value fix
+// its place when the state before the statement is known. Next to each known
+// place is the nearest case that is not.
+func TestLocateStatement(t *testing.T) {
+	runCases(t, []detectCase{
+		{"double quotes", `<?php echo '<a class="' . f($x) . '">'; ?>`, AttrDouble},
+		{"double quotes, address", `<?php echo '<a href="' . f($x) . '">'; ?>`, Unknown},
+		{"double quotes, address with a start", `<?php echo '<a href="/a?b=' . f($x) . '">'; ?>`, AttrDouble},
+		{"single quotes in a string with variables", `<?php echo "<input name='$name' id=\"x\">"; ?>`, AttrSingle},
+		{"variable as the name of an attribute", `<?php echo "<input $name='x'>"; ?>`, Unknown},
+		{"property and key", `<?php echo "<p id='$a->b' title='$c[d]' lang='{$e['f']}'>"; ?>`, AttrSingle},
+		{"key that would close the attribute", `<?php echo "<p id='{$e["a'"]}'>"; ?>`, Unknown},
+		{"no quotes", `<?php echo '<p class=a-' . f($x) . '>'; ?>`, AttrUnquoted},
+		{"text after an attribute", `<?php echo '<p class="a">' . f($x) . '</p>'; ?>`, HTMLBody},
+		{"heredoc", "<?php echo <<<A\n  <p title=\"$x\">\n  A; ?>", AttrDouble},
+		{"nowdoc has no variables", "<?php echo <<<'A'\n<p title=\"$x\">\nA; ?>", Unknown},
+		{"string of a script", `<?php echo '<script>var a = "' . f($x) . '";</script>'; ?>`, ScriptDouble},
+		{"code of a script", `<?php echo '<script>var a = ' . f($x) . ';</script>'; ?>`, Unknown},
+		{"string of a handler", `<?php echo '<p onclick="g(\'' . f($x) . '\')">'; ?>`, HandlerSingle},
+		{"code of a handler", `<?php echo '<p onclick="g(' . f($x) . ')">'; ?>`, Unknown},
+		{"style", `<?php echo '<p style="' . f($x) . '">'; ?>`, Unknown},
+		{"commas", `<?php echo '<p title="', f($x), '">'; ?>`, AttrDouble},
+		{"brackets around the expression", `<?php echo('<p title="' . f($x) . '">'); ?>`, Unknown},
+		{"print", `<?php @print '<p title="' . f($x) . '">'; ?>`, AttrDouble},
+		{"printf", `<?php @printf('<p title="%s">', f($x)); ?>`, Unknown},
+		{"text split between literals", `<?php echo '<' . 'p title="' . f($x) . '">'; ?>`, AttrDouble},
+		{"value inside the start of a tag", `<?php echo '<' . f($x) . ' title="a">'; ?>`, Unknown},
+		{"the same place twice", `<?php echo '<p id="' . f($x) . '" title="' . f($y) . '">'; ?>`, AttrDouble},
+		{"two places", `<?php echo '<p id="' . f($x) . '">' . f($y); ?>`, Unknown},
+		{"a number in another place", `<?php echo '<p id="' . (int) $n . '">' . f($y); ?>`, HTMLBody},
+		{"condition in brackets", `<?php echo '<p ' . ($a ? 'hidden' : '') . '>' . (int) $b; ?>`, Unknown},
+		{"condition with markup", `<?php echo $a ? '<p title="' . f($x) . '">' : ''; ?>`, Unknown},
+		{"condition without markup", `<?php echo $a ? f($x) : 'none'; ?>`, HTMLBody},
+		{"inside an attribute of the page", `<p title="<?php echo '" lang=\'' . f($x) . "'"; ?>>`, AttrSingle},
+	})
+}
+
+// TestLocateEarlierMarkup: strings with markup before the statement change
+// nothing when each expression closes what it opens.
+func TestLocateEarlierMarkup(t *testing.T) {
+	runCases(t, []detectCase{
+		{"whole tag", `<?php echo '<div class="a">'; echo f($x); ?>`, HTMLBody},
+		{"tag without its end", `<?php echo '<div class="a"'; echo f($x); ?>`, Unknown},
+		{"tag joined with a value", `<?php echo '<div id="' . $id . '">'; echo f($x); ?>`, HTMLBody},
+		{"tag joined with a tag as an argument", `<?php echo '<div id="' . g('">') . '">'; echo f($x); ?>`, Unknown},
+		{"tag built by two statements", `<?php $o = '<div id="'; $o .= $id . '">'; echo f($x); ?>`, Unknown},
+		{"whole tags in a condition", `<?php if ($a) { echo '<b>'; } else { echo '<i>'; } echo f($x); ?>`, HTMLBody},
+		{"whole script", `<?php echo '<script>var a = "b";</script>'; echo f($x); ?>`, HTMLBody},
+		{"script without its end", `<?php echo '<script>'; echo f($x); ?>`, Unknown},
+		{"start of an image", `<?php echo '<svg>'; echo '<p title="' . f($x) . '">'; ?>`, Unknown},
+		{"less than at the end", `<?php echo 'a <'; echo f($x); ?>`, Unknown},
+		{"whole tag inside an attribute", `<p title="<?php g('<b id="a">'); echo f($x); ?>">`, Unknown},
+		{"in an earlier block", `<?php echo '<b>'; ?><p title="<?= $x ?>">`, AttrDouble},
+	})
+}
+
+// TestLocateFunction: a function writes where it is called, so the place is
+// known only when the option says so, and its reading starts at its body.
+func TestLocateFunction(t *testing.T) {
+	tests := []struct {
+		name           string
+		src            string
+		alone, assumed Place
+		reason         Reason // without the option
+	}{
+		{"function", `<?php function g($x) { @echo f($x); }`, Unknown, HTMLBody, ReasonFunction},
+		{"method after one that opens a tag", `<?php class A { function a() { echo '<p '; } function b($x) { @echo '<p title="' . f($x) . '">'; } }`, Unknown, AttrDouble, ReasonFunction},
+		{"tag opened in the same method", `<?php class A { function b($x) { echo '<p '; @echo f($x); } }`, Unknown, Unknown, ReasonMarkup},
+		{"closure", `<?php echo '<p '; $g = function ($x) use ($y): string { @echo f($x); };`, Unknown, HTMLBody, ReasonFunction},
+		{"imported function", `<?php use function A\f; if ($a) { @echo f($x); }`, HTMLBody, HTMLBody, ""},
+		{"after a function", `<?php function g() { return '<b>'; } @echo f($x);`, HTMLBody, HTMLBody, ""},
+		{"HTML in the function", `<?php function g($x) { ?><p title="<?php @echo f($x); ?>"><?php }`, Unknown, AttrDouble, ReasonFunction},
+		{"HTML in a function before", `<?php function g($x) { ?><p title="<?php } @echo f($x);`, Unknown, Unknown, ReasonHTML},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := "<!doctype html><html><body>" + tt.src
+			off := strings.Index(src, "@")
+			src = src[:off] + src[off+1:]
+			line, col := positionOf(src, off)
+			if got, reason := Locate([]byte(src), line, col, Options{}); got != tt.alone || reason != tt.reason {
+				t.Errorf("Locate = %s (%s), want %s (%s)", got, reason, tt.alone, tt.reason)
+			}
+			if got := DetectWith([]byte(src), line, col, Options{FragmentsInBody: true}); got != tt.assumed {
+				t.Errorf("with FragmentsInBody = %s, want %s", got, tt.assumed)
+			}
+		})
+	}
+}
+
+// TestLocateFunctions: with the functions given, the value written has to be
+// what one of them returned.
+func TestLocateFunctions(t *testing.T) {
+	const page = "<!doctype html><html><body>"
+	tests := []struct {
+		name  string
+		src   string
+		known bool
+	}{
+		{"call", `<?php @echo esc($x);`, true},
+		{"call in another case", `<?php @echo ESC($x);`, true},
+		{"call inside another", `<?php @echo build(esc($x));`, false},
+		{"call to another", `<?php @echo build($x);`, false},
+		{"call and more", `<?php @echo esc($x)->build();`, false},
+		{"call in brackets", `<?php @echo '<b>' . (esc($x)) . '</b>';`, true},
+		{"call next to a number", `<?php @echo (int) $n . esc($x);`, true},
+		{"call next to another value", `<?php @echo $n . esc($x);`, false},
+		{"static method", `<?php @echo \App\Html::clean($x);`, true},
+		{"static method of another class", `<?php @echo Other::clean($x);`, false},
+		{"method of an object", `<?php @echo $html->clean($x);`, false},
+		{"own method", "<?php\nclass Html { function g($x) { @echo self::clean($x); } }", true},
+		{"own method of another class", "<?php\nclass Other { function g($x) { @echo self::clean($x); } }", false},
+
+		{"variable", `<?php $a = esc($x); @echo $a;`, true},
+		{"variable in a string", `<?php $a = esc($x); @echo "<b>$a</b>";`, true},
+		{"variable written twice", `<?php $a = esc($x); echo $a; @echo $a;`, true},
+		{"variable in a block before", `<?php $a = esc($x); ?><b><?php @echo $a; ?></b>`, true},
+		{"variable from another function", `<?php $a = build($x); @echo $a;`, false},
+		{"variable from a call inside another", `<?php $a = build(esc($x)); @echo $a;`, false},
+		{"variable from an expression", `<?php $a = "'" . esc($x); @echo $a;`, false},
+		{"variable with more text", `<?php $a = esc($x); $a .= 'b'; @echo $a;`, false},
+		{"variable with two values", `<?php $a = esc($x); $a = $b; @echo $a;`, false},
+		{"variable changed later in a loop", `<?php $a = esc($x); while ($b) { @echo $a; $a = $c; }`, false},
+		{"variable changed in a later block", `<?php $a = esc($x); while ($b): @echo $a; ?><b><?php $a = $c; endwhile;`, false},
+		{"variable that a call may change", `<?php $a = esc($x); g($a); @echo $a;`, false},
+		{"variable without a value here", `<?php @echo $a;`, false},
+		{"variable with a value after", `<?php @echo $a; $a = esc($x);`, false},
+		{"variable changed by its name", `<?php $a = esc($x); $$b = 'c'; @echo $a;`, false},
+		{"parameter", `<?php function g($a) { @echo $a; }`, false},
+		{"parameter cleaned", `<?php function g($a) { $a = esc($a); @echo $a; }`, true},
+		{"parameter cleaned in a condition", `<?php function g($a) { if ($b) { $a = esc($a); } @echo $a; }`, false},
+		{"parameter cleaned in a condition without braces", `<?php function g($a) { if ($b) $a = esc($a); @echo $a; }`, false},
+		{"parameter cleaned in a condition with endif", `<?php function g($a) { if ($b): h(); $a = esc($a); endif; @echo $a; }`, false},
+		{"variable of another function", `<?php function h() { $a = esc($x); } function g() { @echo $a; }`, false},
+		{"property", `<?php $a = esc($x); @echo $a->b;`, false},
+		{"not an echo", `<?php @print_r(esc($x));`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			off := strings.Index(tt.src, "@")
+			src := page + tt.src[:off] + tt.src[off+1:]
+			line, col := positionOf(src, len(page)+off)
+			opts := Options{FragmentsInBody: true, Functions: []string{"esc", `App\Html::clean`}}
+			got, reason := Locate([]byte(src), line, col, opts)
+			if known := got == HTMLBody; known != tt.known {
+				t.Errorf("place = %s (%s), want it known: %v", got, reason, tt.known)
+			}
+		})
+	}
+}
+
+// TestLocateReasons: each reason, and none when the place is known.
+func TestLocateReasons(t *testing.T) {
+	const page = "<!doctype html><html><body>"
+	tests := []struct {
+		src  string
+		want Reason
+	}{
+		{page + `<?php @echo $x;`, ""},
+		{page + `@a<?php echo $x;`, ReasonPosition},
+		{page + `<?php @echo $x . 'a`, ReasonPHP},
+		{`<b><?php @echo $x;`, ReasonFragment},
+		{page + `<?php function f() { @echo $x; }`, ReasonFunction},
+		{page + `<?php echo '<b '; @echo $x;`, ReasonMarkup},
+		{page + `<<?php f(); ?>b><?php @echo $x;`, ReasonHTML},
+		{page + `<?php @echo "<b id='$x'>$y";`, ReasonSeveral},
+		{page + `<a href="<?php @echo $x;`, ReasonURL},
+		{page + `<script><?php @echo $x;`, ReasonScript},
+		{page + `<b onclick="<?php @echo $x;`, ReasonScript},
+		{page + `<b style="<?php @echo $x;`, ReasonStyle},
+		{page + `<style><?php @echo $x;`, ReasonStyle},
+		{page + `<b <?php @echo $x;`, ReasonTag},
+		{page + `<!-- <?php @echo $x;`, ReasonTag},
+	}
+	for _, tt := range tests {
+		off := strings.Index(tt.src, "@")
+		src := tt.src[:off] + tt.src[off+1:]
+		line, col := positionOf(src, off)
+		p, reason := Locate([]byte(src), line, col, Options{})
+		if reason != tt.want || (p == Unknown) != (tt.want != "") {
+			t.Errorf("Locate in %q = %s (%s), want reason %q", tt.src, p, reason, tt.want)
+		}
+	}
+	src := page + `<?php echo build(esc($x));`
+	if _, reason := Locate([]byte(src), 1, len(page)+7, Options{Functions: []string{"esc"}}); reason != ReasonNested {
+		t.Errorf("reason of a nested call = %q, want %q", reason, ReasonNested)
+	}
+}
+
 // FuzzDetect: no input makes the detector fail or run forever.
 func FuzzDetect(f *testing.F) {
 	f.Add("<html><p onclick=\"f('<?= $x ?>')\">", 1, 25)
 	f.Add("<html><script>a = \"<?php echo <<<A\n{$b}\nA; ?>\"</script>", 1, 28)
 	f.Add("<html><!--<?php \"${a}\\u{3c}\" ?>-->", 1, 17)
+	f.Add("<html><?php function g($a) { $b = f($a); echo \"<p id='$b->c'>\", $b; }", 1, 43)
 	f.Fuzz(func(t *testing.T, src string, line, col int) {
-		DetectWith([]byte(src), line, col, Options{FragmentsInBody: true})
+		for _, functions := range [][]string{nil, {"f"}} {
+			p, reason := Locate([]byte(src), line, col, Options{FragmentsInBody: true, Functions: functions})
+			if (p == Unknown) != (reason != "") {
+				t.Errorf("place %q with reason %q", p, reason)
+			}
+		}
 	})
 }

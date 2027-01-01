@@ -660,7 +660,7 @@ func detectPlacesForParam(cfg Config, cand engine.Candidate, param int) ([]place
 			unknownCount++
 			continue
 		}
-		p := place.DetectWith(data, f.Line, f.Column, place.Options{FragmentsInBody: cfg.FragmentsInBody})
+		p := place.DetectWith(data, f.Line, f.Column, place.Options{FragmentsInBody: cfg.FragmentsInBody, Functions: []string{cand.Function}})
 		if p == place.Unknown {
 			unknownCount++
 		} else {

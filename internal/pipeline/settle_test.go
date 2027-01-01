@@ -155,16 +155,26 @@ func runSettle(t *testing.T, dir string, scanner *routedScanner, more ...string)
 	return outcomes, after, silenced
 }
 
-const (
-	inBody     = `<p><?php echo f($_GET['a']); ?></p>`
-	inUnquoted = `<a class=x-<?php echo f($_GET['a']); ?>>x</a>`
-)
+// written returns an echo of what each function returns for the same data.
+func written(functions []string) string {
+	return "<?php echo " + strings.Join(functions, "($_GET['a']) . ") + "($_GET['a']); ?>"
+}
+
+// inBody is a line that writes the results of the functions in the body.
+func inBody(functions ...string) string {
+	return "<p>" + written(functions) + "</p>"
+}
+
+// inUnquoted is a line that writes them in an attribute without quotes.
+func inUnquoted(functions ...string) string {
+	return "<a class=x-" + written(functions) + ">x</a>"
+}
 
 // TestSettleBasicPlaces: alarms in basic places are silenced by any rule,
 // and nothing is withdrawn.
 func TestSettleBasicPlaces(t *testing.T) {
 	dir := t.TempDir()
-	f := page(t, dir, inBody, inBody)
+	f := page(t, dir, inBody("basic"), inBody("strict"))
 	scanner := &routedScanner{alarms: []routedAlarm{
 		{f[0], [][]string{{"basic"}}},
 		{f[1], [][]string{{"strict"}}},
@@ -180,8 +190,9 @@ func TestSettleBasicPlaces(t *testing.T) {
 // the other function, which does not, stays: it did not silence that alarm.
 func TestSettleOtherPlaceThroughFunctionThatResists(t *testing.T) {
 	dir := t.TempDir()
-	f := page(t, dir, inBody, inUnquoted)
-	if got := placeOf(Config{Root: dir}, f[1]); got != place.AttrUnquoted {
+	f := page(t, dir, inBody("basic"), inUnquoted("strict"))
+	strict, _ := tested("strict", everyPlace()...)
+	if got := placeOf(Config{Root: dir}, f[1], []facts.Fact{strict}); got != place.AttrUnquoted {
 		t.Fatalf("place of the second alarm: got %s, want %s", got, place.AttrUnquoted)
 	}
 	scanner := &routedScanner{alarms: []routedAlarm{
@@ -200,7 +211,7 @@ func TestSettleOtherPlaceThroughFunctionThatResists(t *testing.T) {
 // silenced in the body comes back too.
 func TestSettleWithdrawsRuleWhereFunctionDoesNotResist(t *testing.T) {
 	dir := t.TempDir()
-	f := page(t, dir, inBody, inUnquoted, inBody)
+	f := page(t, dir, inBody("basic"), inUnquoted("basic"), inBody("strict"))
 	scanner := &routedScanner{alarms: []routedAlarm{
 		{f[0], [][]string{{"basic"}}},
 		{f[1], [][]string{{"basic"}}},
@@ -221,7 +232,7 @@ func TestSettleWithdrawsRuleWhereFunctionDoesNotResist(t *testing.T) {
 // is withdrawn.
 func TestSettleTwoRoutes(t *testing.T) {
 	dir := t.TempDir()
-	f := page(t, dir, inUnquoted)
+	f := page(t, dir, inUnquoted("strict", "basic"))
 	scanner := &routedScanner{alarms: []routedAlarm{
 		{f[0], [][]string{{"strict"}, {"basic"}}},
 	}}
@@ -236,7 +247,7 @@ func TestSettleTwoRoutes(t *testing.T) {
 // for.
 func TestSettleUnknownPlace(t *testing.T) {
 	dir := t.TempDir()
-	f := page(t, dir, inBody, inBody)
+	f := page(t, dir, inBody("basic"), inBody("strict"))
 	f[0].Path, f[1].Path = "missing-a.php", "missing-b.php"
 	scanner := &routedScanner{alarms: []routedAlarm{
 		{f[0], [][]string{{"basic"}}},
@@ -261,7 +272,7 @@ func TestSettleUnknownPlaceOneGuilty(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			innocent := 1 - guilty
 			dir := t.TempDir()
-			f := page(t, dir, inBody, inBody)
+			f := page(t, dir, inBody(name), inBody([]string{"basic", "strict"}[innocent]))
 			f[0].Path = "missing.php"
 			scanner := &routedScanner{alarms: []routedAlarm{
 				{f[0], [][]string{{name}}},
@@ -286,7 +297,7 @@ func TestSettleUnknownPlaceOneGuilty(t *testing.T) {
 // its rule.
 func TestSettleKnownPlaceOneGuilty(t *testing.T) {
 	dir := t.TempDir()
-	f := page(t, dir, inUnquoted, inBody)
+	f := page(t, dir, inUnquoted("basic"), inBody("other"))
 	scanner := &routedScanner{alarms: []routedAlarm{
 		{f[0], [][]string{{"basic"}}},
 		{f[1], [][]string{{"other"}}},
@@ -305,7 +316,7 @@ func TestSettleKnownPlaceOneGuilty(t *testing.T) {
 // are withdrawn, and the rule that holds there is not.
 func TestSettleSeveralTogether(t *testing.T) {
 	dir := t.TempDir()
-	f := page(t, dir, inUnquoted, inUnquoted)
+	f := page(t, dir, inUnquoted("basic", "other"), inUnquoted("strict"))
 	scanner := &routedScanner{alarms: []routedAlarm{
 		{f[0], [][]string{{"basic"}, {"other"}}},
 		{f[1], [][]string{{"strict"}}},
@@ -348,24 +359,49 @@ func TestInsertMethod(t *testing.T) {
 // TestFragmentsInBody: the place of an output in a file that does not start
 // the page is known only when the run assumes where it is included.
 func TestFragmentsInBody(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "part.php"), []byte(inBody), 0o644); err != nil {
+	dir, line := t.TempDir(), inBody("basic")
+	basic, _ := tested("basic", basicPlaces...)
+	live := []facts.Fact{basic}
+	if err := os.WriteFile(filepath.Join(dir, "part.php"), []byte(line), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	f := engine.Finding{RuleID: "php/reflected-xss", Path: "part.php", Line: 1, Column: strings.Index(inBody, "echo") + 1, Params: []int{0}}
-	cand := engine.Candidate{Findings: []engine.Finding{f}}
+	f := engine.Finding{RuleID: "php/reflected-xss", Path: "part.php", Line: 1, Column: strings.Index(line, "echo") + 1, Params: []int{0}}
+	cand := engine.Candidate{Function: "basic", Findings: []engine.Finding{f}}
 	cfg := Config{Root: dir}
-	if got := placeOf(cfg, f); got != place.Unknown {
+	if got := placeOf(cfg, f, live); got != place.Unknown {
 		t.Errorf("placeOf = %s, want %s", got, place.Unknown)
 	}
 	if places, unknown := detectPlacesForParam(cfg, cand, 0); len(places) != 0 || unknown != 1 {
 		t.Errorf("places %v, unknown %d; want none and 1", places, unknown)
 	}
 	cfg.FragmentsInBody = true
-	if got := placeOf(cfg, f); got != place.HTMLBody {
+	if got := placeOf(cfg, f, live); got != place.HTMLBody {
 		t.Errorf("with the option: placeOf = %s, want %s", got, place.HTMLBody)
 	}
 	if places, unknown := detectPlacesForParam(cfg, cand, 0); len(places) != 1 || places[0] != place.HTMLBody || unknown != 0 {
 		t.Errorf("with the option: places %v, unknown %d; want the body and 0", places, unknown)
+	}
+}
+
+// TestSettleResultInsideOtherMarkup: the function with a rule is not what the
+// echo writes, but an argument of another that may put it anywhere. The rule
+// must not silence that alarm, and the function has no known place there.
+func TestSettleResultInsideOtherMarkup(t *testing.T) {
+	dir := t.TempDir()
+	f := page(t, dir, "<p><?php echo build(strict($_GET['a'])); ?></p>", inBody("basic"))
+	scanner := &routedScanner{alarms: []routedAlarm{
+		{f[0], [][]string{{"strict"}}},
+		{f[1], [][]string{{"basic"}}},
+	}}
+	outcomes, after, silenced := runSettle(t, dir, scanner)
+	if outcomes[1].Rule || outcomes[1].Withdrawn != string(place.Unknown) {
+		t.Errorf("strict: rule %v, withdrawn %q; want no rule, withdrawn in %s", outcomes[1].Rule, outcomes[1].Withdrawn, place.Unknown)
+	}
+	if !outcomes[0].Rule || after != 1 || silenced != 1 {
+		t.Errorf("basic rule %v, after %d, silenced %d; want rule, 1 and 1", outcomes[0].Rule, after, silenced)
+	}
+	cand := engine.Candidate{Function: "strict", Findings: f[:1]}
+	if places, unknown := detectPlacesForParam(Config{Root: dir}, cand, 0); len(places) != 0 || unknown != 1 {
+		t.Errorf("places %v, unknown %d; want none and 1", places, unknown)
 	}
 }

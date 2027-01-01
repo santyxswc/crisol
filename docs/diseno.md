@@ -90,17 +90,35 @@ simples y sin comillas, texto de un script entre comillas dobles y simples,
 y manejador de eventos entre comillas dobles y simples. Cuando no puede
 determinar el lugar no lo adivina: lo marca como desconocido.
 
-El autómata lee el archivo de arriba abajo, una sola vez. Supone que lo que
-escriben las variables y las llamadas se queda en su lugar, y lee seguidas
-las ramas de una condición. De los bloques de PHP solo mira los textos
-literales: si uno contiene un carácter que podría cambiar el estado de la
-página, como `<` en el cuerpo, de ahí en adelante responde «desconocido».
-Responde lo mismo dentro de comentarios, de estilos y del código de un
-script fuera de sus cadenas, al comienzo de una dirección como la de `href`,
-donde cabría un `javascript:`, y cuando el archivo no empieza la página,
-porque el lugar depende de quién lo incluya. Con `-fragments-in-body` se
-supone que esos archivos se incluyen en el texto de la página, y el informe
-lo dice.
+El autómata lee el archivo de arriba abajo, una sola vez, y lee seguidas las
+ramas de una condición. Después lee los textos que el propio `echo` escribe
+antes del dato: en `echo '<a class="' . esc($x) . '">'` el lugar es el atributo.
+Lo mismo vale para las variables dentro de una cadena y para los heredoc.
+`printf` y `sprintf` no se leen.
+
+De los bloques de PHP anteriores solo mira los textos literales. En el cuerpo
+de la página no cambian nada si cada expresión cierra las etiquetas que abre,
+como `'<div id="' . $id . '">'`, se escriba o no y en el orden que sea. Si una
+deja algo a medias, de ahí en adelante responde «desconocido».
+
+El lugar vale para lo que la función devuelve solo si el `echo` lo escribe tal
+cual: una llamada directa, o una variable que recibe esa llamada una única vez
+y no se toca más. En `echo armarLista(esc($x))`, o cuando una variable junta
+HTML en varios pasos, el dato puede quedar dentro de un atributo o de un script
+que no se ve desde ahí, y el lugar es desconocido.
+
+También lo es dentro de comentarios, de estilos y del código de un script
+fuera de sus cadenas; al comienzo de una dirección como la de `href`, donde
+cabría un `javascript:`; en un archivo que no empieza la página, porque depende
+de quién lo incluya, y en una función, porque depende de quién la llame.
+
+Con `-fragments-in-body` se suponen dos cosas, que hay que comprobar en el
+proyecto: que esos archivos se incluyen o se responden como texto de la página,
+y que las funciones que escriben se llaman ahí, nunca con una etiqueta, un
+atributo o un script a medio escribir. El informe dice que se supuso.
+
+`crisol places` cuenta los lugares de un proyecto y los motivos de los
+desconocidos.
 
 ### El banco de pruebas
 

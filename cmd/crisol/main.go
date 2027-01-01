@@ -36,6 +36,8 @@ func main() {
 	switch cmd {
 	case "check":
 		os.Exit(runCheck(args))
+	case "places":
+		os.Exit(runPlaces(args, os.Stdout))
 	case "version":
 		fmt.Println(version)
 		os.Exit(0)
@@ -51,9 +53,10 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "commands:")
 	fmt.Fprintln(os.Stderr, "  check <project dir>   Scan project, test candidate sanitizers, and report results")
+	fmt.Fprintln(os.Stderr, "  places <project dir>  Count the places where the XSS findings write, and why some are unknown")
 	fmt.Fprintln(os.Stderr, "  version               Print version")
 	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "Run 'crisol check -h' for check flags.")
+	fmt.Fprintln(os.Stderr, "Run 'crisol <command> -h' for its flags.")
 }
 
 func runCheck(args []string) int {
@@ -67,7 +70,7 @@ func runCheck(args []string) int {
 	repair := fs.Bool("repair", false, "attempt to repair broken defences")
 	noModel := fs.Bool("no-model", false, "disable language model (use default HTML escaper call)")
 	rounds := fs.Int("rounds", 2, "repair rounds")
-	fragmentsInBody := fs.Bool("fragments-in-body", false, "supone que los archivos que no empiezan la página se incluyen en el texto de la página")
+	fragmentsInBody := fs.Bool("fragments-in-body", false, "supone que los archivos que no empiezan la página se incluyen en el texto de la página, y que ahí se llama a las funciones que escriben")
 
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {

@@ -462,11 +462,12 @@ func (p *page) block() {
 	}
 }
 
-// place returns the place of what is written at this point.
-func (p *page) place() Place {
+// place returns the place of what is written at this point, and the reason
+// when it is Unknown.
+func (p *page) place() (Place, Reason) {
 	switch p.state {
 	case stateText:
-		return HTMLBody
+		return HTMLBody, ""
 	case stateRaw:
 		switch p.element {
 		case "title", "textarea":
@@ -474,52 +475,55 @@ func (p *page) place() Place {
 			// resolved as in the body. To do harm the text has to close the
 			// element and then open a tag, and text that is harmless in the
 			// body opens none.
-			return HTMLBody
+			return HTMLBody, ""
 		case "script":
 			switch p.code.openString() {
 			case '"':
-				return ScriptDouble
+				return ScriptDouble, ""
 			case '\'':
-				return ScriptSingle
+				return ScriptSingle, ""
 			}
+			return Unknown, ReasonScript
+		case "style":
+			return Unknown, ReasonStyle
 		}
 	case stateBeforeValue, stateQuotedValue, stateUnquotedText:
 		return p.valuePlace()
 	}
-	return Unknown
+	return Unknown, ReasonTag
 }
 
 // valuePlace returns the place of what is written in the value of the
-// attribute that is open.
-func (p *page) valuePlace() Place {
+// attribute that is open, and the reason when it is Unknown.
+func (p *page) valuePlace() (Place, Reason) {
 	name := p.attr.name
 	quoted := p.state == stateQuotedValue
 	switch {
 	case p.closing:
-		return Unknown // the browser drops the attributes of an end tag
+		return Unknown, ReasonTag // the browser drops the attributes of an end tag
 	case p.attr.namePHP && (p.isHandler() || strings.HasPrefix("on", name) || startsAny(name, urlAttributes) || startsAny(name, codeAttributes)):
-		return Unknown // the block may have completed any of those names
+		return Unknown, ReasonTag // the block may have completed any of those names
 	case p.isHandler():
 		// Outside a string it is code, which no escaping makes safe. The
 		// templates have one quote for the attribute and the other for the
 		// string.
 		switch open := p.code.openString(); {
 		case quoted && p.quote == '\'' && open == '"':
-			return HandlerDouble
+			return HandlerDouble, ""
 		case quoted && p.quote == '"' && open == '\'':
-			return HandlerSingle
+			return HandlerSingle, ""
 		}
-		return Unknown
+		return Unknown, ReasonScript
 	case slices.Contains(codeAttributes, name):
-		return Unknown
+		return Unknown, ReasonStyle
 	case slices.Contains(urlAttributes, name) && !hasSafeStart(p.attr.value):
-		return Unknown
+		return Unknown, ReasonURL
 	case !quoted:
-		return AttrUnquoted
+		return AttrUnquoted, ""
 	case p.quote == '"':
-		return AttrDouble
+		return AttrDouble, ""
 	}
-	return AttrSingle
+	return AttrSingle, ""
 }
 
 // isHandler reports whether the attribute that is open is an event handler.
