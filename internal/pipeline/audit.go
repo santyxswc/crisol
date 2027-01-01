@@ -7,9 +7,10 @@
 package pipeline
 
 import (
+	"cmp"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/santyxswc/crisol/internal/deps"
@@ -40,12 +41,14 @@ var auditSkipDirs = map[string]bool{
 // auditCandidates takes the functions and the methods of the project
 // that look like defences although no alarm names them: they call a sanitizer
 // (or cast to int or float), they return a value, and they are short. The ones
-// that look most like an escaper of HTML come first. The ones already in
+// that look most like an escaper of HTML come first, and of those, the ones that
+// the project calls most. The ones already in
 // known, by name without case and by path, are left out.
 func auditCandidates(root string, idx *deps.Idx, known []engine.Candidate) []engine.Candidate {
 	type entry struct {
 		candidate engine.Candidate
 		score     int
+		calls     int
 	}
 	knownSet := make(map[string]bool, len(known))
 	for _, c := range known {
@@ -78,6 +81,7 @@ func auditCandidates(root string, idx *deps.Idx, known []engine.Candidate) []eng
 				Declared: engine.Declared{Path: path, StartLine: start, EndLine: end},
 			},
 			score: auditScore(function, source),
+			calls: idx.Calls(function),
 		})
 	}
 
@@ -89,8 +93,11 @@ func auditCandidates(root string, idx *deps.Idx, known []engine.Candidate) []eng
 		add(m.Class+"::"+m.Method, m.Path, m.Source, m.StartLine, m.EndLine)
 	}
 
-	// Within one score the order by path, line and name of Declared is kept.
-	sort.SliceStable(entries, func(a, b int) bool { return entries[a].score > entries[b].score })
+	// The more a project trusts a function, the more its test is worth. For
+	// equal ones the order by path, line and name of Declared is kept.
+	slices.SortStableFunc(entries, func(a, b entry) int {
+		return cmp.Or(b.score-a.score, b.calls-a.calls)
+	})
 	out := make([]engine.Candidate, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, e.candidate)

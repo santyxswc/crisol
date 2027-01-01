@@ -65,6 +65,7 @@ pre {
   background: var(--codebg); border: 1px solid var(--line); border-radius: .4rem;
   padding: .6rem .8rem; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
 }
+td code { word-break: break-all; }
 .block-title { font-weight: 600; margin: .8rem 0 .2rem; }
 .danger { margin: .4rem 0; }
 table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
@@ -141,6 +142,19 @@ ul { margin: .3rem 0; padding-left: 1.4rem; }
 {{end}}
 </section>
 {{end}}
+{{end}}
+
+{{if .Misplaced}}
+<h2>Defensas usadas donde no sirven</h2>
+<p>Estos puntos del proyecto escriben lo que devuelve una función en un lugar donde la prueba la rompió. Un analizador que confía en la función no avisa de ellos. No se sabe si un visitante controla el dato que llega ahí: son puntos para revisar, no fallas demostradas.</p>
+<table>
+<thead><tr><th scope="col">Dónde</th><th scope="col">Función</th><th scope="col">Lugar</th><th scope="col">Ataque que pasa</th><th scope="col">Lo que se escribe</th><th scope="col">Qué hacer</th></tr></thead>
+<tbody>
+{{range .Misplaced}}<tr>
+<td>{{.Where}}</td><td>{{.Name}}</td><td>{{.Place}}</td><td><code>{{.Attack}}</code></td><td><code>{{.Output}}</code></td><td>{{.Advice}}</td>
+</tr>
+{{end}}</tbody>
+</table>
 {{end}}
 
 {{if .HasOther}}
