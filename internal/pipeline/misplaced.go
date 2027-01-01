@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/santyxswc/crisol/internal/deps"
+	"github.com/santyxswc/crisol/internal/facts"
 	"github.com/santyxswc/crisol/internal/place"
 )
 
@@ -77,7 +78,7 @@ func findMisplaced(cfg Config, outcomes []Outcome, idx *deps.Idx) error {
 		for _, u := range place.Uses(src, names, place.Options{FragmentsInBody: cfg.FragmentsInBody}) {
 			o := tested[u.Function]
 			for _, v := range o.Places {
-				if v.Place == string(u.Place) && !v.Resists {
+				if v.Place == string(u.Place) && !v.Resists && !onlyHidesEnd(v) {
 					o.Misplaced = append(o.Misplaced, PlacedUse{
 						Path: rel, Line: u.Line, Place: v.Place, BrokenBy: v.BrokenBy, Output: v.Output,
 					})
@@ -86,6 +87,14 @@ func findMisplaced(cfg Config, outcomes []Outcome, idx *deps.Idx) error {
 		}
 		return nil
 	})
+}
+
+// onlyHidesEnd reports whether the best attack on a whole JavaScript value only
+// keeps the script element from ending where it should. It runs no code, and
+// json_encode allows it unless it is told otherwise, so it is not worth a
+// visit to every point that uses it.
+func onlyHidesEnd(v facts.PlaceVerdict) bool {
+	return v.Place == string(place.ScriptValue) && strings.Contains(v.Output, "<!--")
 }
 
 // declaredOnce reports whether a name stands for a single declaration of the

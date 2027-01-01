@@ -45,6 +45,14 @@ if ($m) print esc($m);
 	if !slices.Equal(got, want) {
 		t.Errorf("uses:\n%q\nwant:\n%q", got, want)
 	}
+	// A file that does not start the page, and a function.
+	got = nil
+	for _, u := range Uses([]byte("<?= esc($a) ?><p title='<?= esc($b) ?>'><?php\nfunction f($c) {\n echo esc($c), '<i title=\"', esc($c), '\">';\n echo '<i title=\"' . esc($c) . '\">'; }"), []string{"esc"}, Options{}) {
+		got = append(got, fmt.Sprintf("%d %s", u.Line, u.Place))
+	}
+	if want := []string{"1 attr-single", "4 attr-double"}; !slices.Equal(got, want) {
+		t.Errorf("uses in a fragment: %q, want %q", got, want)
+	}
 	if got := Uses([]byte(`<b <?= esc($a) ?>`), []string{"esc"}, Options{}); len(got) != 0 {
 		t.Errorf("uses in a tag: %v", got)
 	}

@@ -51,7 +51,14 @@ func Uses(src []byte, functions []string, opts Options) []Use {
 				}
 				// Every value of the statement is in the place that this
 				// returns, so the result of the function is too.
-				p, _ := locateIn(text, blocks, at, off, Options{FragmentsInBody: opts.FragmentsInBody})
+				//
+				// A file that does not start the page may be written anywhere,
+				// but an attribute or a script that it opens is its own. Only
+				// the text of the page has to be sure.
+				p, _ := locateIn(text, blocks, at, off, Options{FragmentsInBody: true})
+				if p == HTMLBody {
+					p, _ = locateIn(text, blocks, at, off, Options{FragmentsInBody: opts.FragmentsInBody})
+				}
 				if p != Unknown {
 					line := strings.Count(text[:off], "\n") + 1
 					col := off - strings.LastIndexByte(text[:off], '\n')

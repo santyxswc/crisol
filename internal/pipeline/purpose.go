@@ -7,8 +7,6 @@
 package pipeline
 
 import (
-	"strings"
-
 	"github.com/santyxswc/crisol/internal/facts"
 	"github.com/santyxswc/crisol/internal/place"
 )
@@ -93,7 +91,7 @@ func Purpose(o Outcome) PurposeResult {
 			return PurposeResult{Purpose: ""}
 		case v.Resists:
 			return PurposeResult{Purpose: "holds"}
-		case strings.Contains(v.Output, "<!--"):
+		case onlyHidesEnd(v):
 			// No attack runs code. This one only keeps the script element
 			// from ending where it should.
 			return PurposeResult{Purpose: "partial", Verdict: v}
