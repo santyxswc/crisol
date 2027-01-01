@@ -92,7 +92,9 @@ func tested(s pipeline.Summary) string {
 	}
 	if s.Reparadas == 1 && s.SinCambios == 1 {
 		line += " El arreglo no cambia lo que se ve de ningún texto normal."
-	} else if s.Reparadas > 1 && s.SinCambios > 0 {
+	} else if s.SinCambios == 1 {
+		line += " Uno de esos arreglos no cambia lo que se ve de ningún texto normal."
+	} else if s.SinCambios > 1 {
 		line += fmt.Sprintf(" De esos arreglos, %d no cambian lo que se ve de ningún texto normal.", s.SinCambios)
 	}
 	return line + "\n\n"

@@ -1,12 +1,12 @@
 # Informe de defensas — tienda
 
-Generado: 2027-01-01 03:36:34
+Generado: 2027-01-01 04:30:28
 
 ## Resumen
 
 El analizador levantó 8 alarmas; tras aplicar las defensas que resisten quedan 4. 
 
-Se pusieron a prueba 5 defensas con 24.431 ataques cada una: 2 cumplen, 2 cumplen a medias, 1 fue escrita para otra cosa. 2 tienen un arreglo propuesto que pasó los mismos ataques.
+Se pusieron a prueba 5 defensas con 24.431 ataques cada una: 2 cumplen, 2 cumplen a medias, 1 fue escrita para otra cosa. 2 tienen un arreglo propuesto que pasó los mismos ataques. Uno de esos arreglos no cambia lo que se ve de ningún texto normal.
 
 En total se revisaron 6 funciones del proyecto: 4 resisten en los lugares donde se usan y 1 está rota en alguno. 1 función no fue escrita como defensa. Las 4 alarmas que dejaron de salir se revisaron una por una: la función por la que pasa cada una resiste en el lugar donde se escribe.
 
@@ -15,7 +15,7 @@ En total se revisaron 6 funciones del proyecto: 4 resisten en los lugares donde 
 | Función | Para qué fue escrita | Resultado | Ataque que la rompe | Lo que devolvió | Arreglo comprobado |
 |---|---|---|---|---|---|
 | esc (primer parámetro) | escrita para escapar HTML | cumple | — | — | no se intentó |
-| limpiar (primer parámetro) | escrita para escapar HTML | cumple a medias | `"><svg onload=alert(1)>` | `"svg onload=alert(1)` | sí |
+| limpiar (primer parámetro) | escrita para escapar HTML | cumple a medias | `"><svg onload=alert(1)>` | `"svg onload=alert(1)` | sí, cambia 14 textos normales |
 | Texto::atributo (primer parámetro) | escrita para escapar HTML | cumple a medias | `'><svg onload=alert(1)>` | `'&gt;&lt;svg onload=alert(1)&gt;` | sí |
 | Texto::nombreArchivo (primer parámetro) | escrita para nombres de archivo o rutas | otro propósito | — | — | no se intentó |
 | etiqueta (segundo parámetro) | escrita para escapar HTML | cumple | — | — | no se intentó |

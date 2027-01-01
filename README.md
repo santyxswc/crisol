@@ -56,7 +56,7 @@ Se revisaron 6 funciones: 4 resisten donde se usan y 1 está rota.
 1 función no fue escrita como defensa.
 Todas las funciones se pudieron probar.
 4 alarmas silenciadas, cada una revisada en su lugar.
-Defensas puestas a prueba: 5 (cumplen 2, a medias 2, no cumplen 0, escritas para otra cosa 1); con arreglo comprobado: 2 (2 sin cambiar ningún texto normal).
+Defensas puestas a prueba: 5 (cumplen 2, a medias 2, no cumplen 0, escritas para otra cosa 1); con arreglo comprobado: 2 (1 sin cambiar ningún texto normal).
 ```
 
 | Función | Qué encontró Crisol |
