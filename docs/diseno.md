@@ -256,7 +256,9 @@ atributos entre comillas dobles y simples.
 Un arreglo que resiste puede cambiar lo que ven los usuarios. Crisol
 compara la función original y la corregida sobre 220 textos normales
 (nombres, direcciones, precios, frases con tildes y signos) y lista los
-que se verían distinto en la página. El arreglo nunca se aplica solo: es
+que se verían distinto en la página. Si hay alguno, se los muestra al modelo y le
+pide otro arreglo que no los toque. Al final se queda con el que menos cambia.
+El arreglo nunca se aplica solo: es
 una propuesta para que una persona la revise.
 
 ### Los hechos

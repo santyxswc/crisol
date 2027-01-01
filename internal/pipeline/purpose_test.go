@@ -701,6 +701,79 @@ func TestRepair_TellsTheFailingInput(t *testing.T) {
 	}
 }
 
+// textRunner runs the fixes of leastChangeModel: the first one drops the dots of
+// every text, the second one escapes and changes nothing else.
+type textRunner struct{}
+
+// Run implements bench.Runner.
+func (textRunner) Run(ctx context.Context, job bench.Job) (bench.Result, error) {
+	act := htmlEscapeNoQuotes
+	switch {
+	case strings.Contains(job.Source, "str_replace"):
+		act = func(s string) string { return htmlEscapeQuotes(strings.ReplaceAll(s, ".", "")) }
+	case strings.Contains(job.Source, "ENT_QUOTES"):
+		act = htmlEscapeQuotes
+	}
+	return (&bench.Fake{Func: act}).Run(ctx, job)
+}
+
+// leastChangeModel answers the repair prompts with its fixes, in order, and then
+// with the last one.
+type leastChangeModel struct {
+	fakeModel
+	fixes   []string
+	prompts []string
+}
+
+// Chat implements llm.Chatter.
+func (m *leastChangeModel) Chat(ctx context.Context, msgs []llm.Message) (string, error) {
+	if prompt := msgs[0].Content; strings.Contains(prompt, "Write a corrected version") {
+		m.fixResp = m.fixes[min(len(m.prompts), len(m.fixes)-1)]
+		m.prompts = append(m.prompts, prompt)
+	}
+	return m.fakeModel.Chat(ctx, msgs)
+}
+
+// TestRepair_LeastChange: a fix that changes normal texts is given back with
+// them, and the one that changes the fewest is kept.
+func TestRepair_LeastChange(t *testing.T) {
+	t.Parallel()
+	const (
+		drops = "function clean_input($x) {\n    return htmlspecialchars(str_replace('.', '', $x), ENT_QUOTES);\n}"
+		good  = "function clean_input($x) {\n    return htmlspecialchars($x, ENT_QUOTES);\n}"
+	)
+	for _, tt := range []struct {
+		name  string
+		fixes []string
+		want  string
+		round int
+	}{
+		{"the second changes nothing", []string{drops, good}, good, 2},
+		{"both change texts", []string{drops, drops}, drops, 1},
+		{"the first changes nothing", []string{good, drops}, good, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			model := &leastChangeModel{fixes: tt.fixes, fakeModel: fakeModel{
+				describeResp: propose.Description{Class: "html-escaper", Call: "clean_input($x)", Reason: "escapes HTML"},
+			}}
+			o := runUnplacedRepair(t, textRunner{}, model, true)
+			if o.Fix == nil || !o.Fix.Accepted || o.Fix.Source != tt.want || o.Fix.Round != tt.round {
+				t.Fatalf("fix = %+v, want the one of round %d", o.Fix, tt.round)
+			}
+			if (o.Fix.VisibleChanges() == 0) != (tt.want == good) {
+				t.Errorf("%d visible changes", o.Fix.VisibleChanges())
+			}
+			if len(model.prompts) == 2 && !strings.Contains(model.prompts[1], "normal texts come out different") {
+				t.Errorf("the second prompt does not show what changed:\n%s", model.prompts[1])
+			}
+			if tt.round == 1 && tt.want == good && len(model.prompts) != 1 {
+				t.Errorf("%d prompts, want 1", len(model.prompts))
+			}
+		})
+	}
+}
+
 // TestRepair_UnplacedHoldingPurpose: a function whose place of use is unknown
 // but that holds its purpose gets no repair attempt.
 func TestRepair_UnplacedHoldingPurpose(t *testing.T) {

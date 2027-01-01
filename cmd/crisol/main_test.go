@@ -48,8 +48,8 @@ func TestDefenceLine(t *testing.T) {
 		in   pipeline.Summary
 		want string
 	}{
-		{pipeline.Summary{DefensasProbadas: 3, Cumplen: 1, Parciales: 1, Fallan: 1, Reparadas: 2},
-			"Defensas puestas a prueba: 3 (cumplen 1, a medias 1, no cumplen 1); con arreglo comprobado: 2."},
+		{pipeline.Summary{DefensasProbadas: 3, Cumplen: 1, Parciales: 1, Fallan: 1, Reparadas: 2, SinCambios: 1},
+			"Defensas puestas a prueba: 3 (cumplen 1, a medias 1, no cumplen 1); con arreglo comprobado: 2 (1 sin cambiar ningún texto normal)."},
 		{pipeline.Summary{DefensasProbadas: 2, Cumplen: 1, OtroProposito: 1},
 			"Defensas puestas a prueba: 2 (cumplen 1, a medias 0, no cumplen 0, escritas para otra cosa 1); con arreglo comprobado: 0."},
 	}

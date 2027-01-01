@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -2047,5 +2048,20 @@ function other($x) {
 	// All original findings should be back
 	if res.After != 2 {
 		t.Errorf("expected 2 findings after withdrawal, got %d", res.After)
+	}
+}
+
+// TestRequiredPlaces: a fix has to hold in the basic places of a page, except for
+// a function that is made for JavaScript.
+func TestRequiredPlaces(t *testing.T) {
+	t.Parallel()
+	plain := []bench.Output{{Value: "abc"}}
+	js := []place.Place{place.ScriptDouble, place.ScriptSingle}
+	if got := requiredPlaces("js-escaper", js, plain); !slices.Equal(got, js) {
+		t.Errorf("JavaScript: %v, want %v", got, js)
+	}
+	want := []place.Place{place.AttrSingle, place.HTMLBody, place.AttrDouble}
+	if got := requiredPlaces("html-escaper", want[:1:1], plain); !slices.Equal(got, want) {
+		t.Errorf("HTML: %v, want %v", got, want)
 	}
 }
