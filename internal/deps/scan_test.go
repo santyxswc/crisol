@@ -125,6 +125,9 @@ func TestIndexPrefersRealDeclarations(t *testing.T) {
 	if got := idx.Find("one"); len(got) != 1 || !strings.Contains(got[0].Source, "return 1") {
 		t.Errorf("one: %+v", got)
 	}
+	if got := len(idx.FindAll("One")); got != 2 {
+		t.Errorf("all of one: %d declarations, want 2", got)
+	}
 	if got := len(idx.Find("two")); got != 2 {
 		t.Errorf("two: %d declarations, want 2", got)
 	}

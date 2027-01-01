@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,6 +48,7 @@ type MethodDecl struct {
 // Idx holds an index of function and method declarations.
 type Idx struct {
 	decls   map[string][]Decl       // Lowercase function name -> declarations
+	all     map[string][]Decl       // The same, with the stand-ins of the tests
 	methods map[string][]MethodDecl // Lowercase "class::method" -> declarations
 }
 
@@ -88,6 +90,7 @@ func Index(root string) (*Idx, error) {
 	if err != nil {
 		return nil, err
 	}
+	idx.all = maps.Clone(idx.decls)
 	for name, list := range idx.decls {
 		idx.decls[name] = withoutTests(root, list)
 	}
@@ -168,6 +171,13 @@ func (i *Idx) Find(name string) []Decl {
 	name = strings.TrimPrefix(name, "\\")
 	name = strings.ToLower(name)
 	return i.decls[name]
+}
+
+// FindAll returns what Find does and also the declarations that it leaves out
+// because they are stand-ins written for a test. A rule speaks of every
+// function with its name, so whoever writes one has to look at all of them.
+func (i *Idx) FindAll(name string) []Decl {
+	return i.all[strings.ToLower(strings.TrimPrefix(name, "\\"))]
 }
 
 // FindMethods returns all method declarations for a class::method name (case-insensitive).
