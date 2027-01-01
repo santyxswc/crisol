@@ -1199,6 +1199,9 @@ func testBenign(
 			if origVal != fixVal {
 				tried++
 				visible := !hasHTMLPlace || html.UnescapeString(origVal) != html.UnescapeString(fixVal)
+				if sameValue(origVal, fixVal) {
+					visible = false
+				}
 				changes = append(changes, Change{
 					Input:   input,
 					Before:  origVal,

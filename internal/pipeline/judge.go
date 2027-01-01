@@ -7,6 +7,8 @@
 package pipeline
 
 import (
+	"encoding/json"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -51,6 +53,13 @@ func writesValue(outputs []bench.Output) bool {
 	}
 	out := outputs[0].Value // the first input of the battery is the word
 	return strings.ContainsAny(out, `"'`) && !oracle.Check(place.ScriptValue, out).Broken
+}
+
+// sameValue reports whether two texts are the same JavaScript value written in
+// two ways, as "<" and "\u003C" are.
+func sameValue(a, b string) bool {
+	var x, y any
+	return json.Unmarshal([]byte(a), &x) == nil && json.Unmarshal([]byte(b), &y) == nil && reflect.DeepEqual(x, y)
 }
 
 // runsAlone matches the attack that is code by itself: written as a value, it

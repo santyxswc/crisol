@@ -152,6 +152,25 @@ func TestWholeValue(t *testing.T) {
 	}
 }
 
+// TestSameValue checks that two ways to write one value are no change for the
+// people who see the page.
+func TestSameValue(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		a, b string
+		want bool
+	}{
+		{`"5 < 6"`, `"5 \u003C 6"`, true},
+		{`{"a":[1]}`, `{ "a": [1] }`, true},
+		{`"5 < 6"`, `"5  6"`, false},
+		{`5 < 6`, `5 \u003C 6`, false},
+	} {
+		if got := sameValue(tt.a, tt.b); got != tt.want {
+			t.Errorf("sameValue(%s, %s) = %v", tt.a, tt.b, got)
+		}
+	}
+}
+
 // TestUntouchedIsNotAFailedEscaper checks that a function that lets every
 // special character through is not called a failed escaper, whatever the model
 // says, and that one that changes some of them still is.
