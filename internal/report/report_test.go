@@ -630,3 +630,17 @@ func TestHardeningSection(t *testing.T) {
 		t.Error("a fix that failed is shown as good")
 	}
 }
+
+// TestFixResult: the tables say how many normal texts a fix changes.
+func TestFixResult(t *testing.T) {
+	seen := pipeline.Change{Visible: true}
+	for want, fix := range map[string]*pipeline.Fix{
+		"no": {}, "sí": {Accepted: true, Changes: []pipeline.Change{{}}},
+		"sí, cambia 1 texto normal":    {Accepted: true, Changes: []pipeline.Change{seen}},
+		"sí, cambia 2 textos normales": {Accepted: true, Changes: []pipeline.Change{seen, {}, seen}},
+	} {
+		if got := fixResult(fix); got != want {
+			t.Errorf("fixResult = %q, want %q", got, want)
+		}
+	}
+}

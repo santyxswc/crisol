@@ -74,7 +74,7 @@ func runCheck(args []string) int {
 	repair := fs.Bool("repair", false, "attempt to repair broken defences")
 	noModel := fs.Bool("no-model", false, "disable language model (use default HTML escaper call)")
 	all := fs.Bool("all", false, "also test functions that look like defences although no alarm names them")
-	rounds := fs.Int("rounds", 2, "repair rounds")
+	rounds := fs.Int("rounds", 3, "repair rounds")
 	jobs := fs.Int("jobs", 4, "functions tested at the same time; each one uses a container of 512 MB")
 	fragmentsInBody := fs.Bool("fragments-in-body", false, "supone que los archivos que no empiezan la página se incluyen en el texto de la página, y que ahí se llama a las funciones que escriben")
 	cacheDir := fs.String("cache", "", "directorio donde se guardan las respuestas del modelo (vacío: sin caché)")
@@ -245,7 +245,11 @@ func defenceLine(s pipeline.Summary) string {
 	if s.Dudosas > 0 {
 		line += fmt.Sprintf(", de propósito dudoso %d", s.Dudosas)
 	}
-	line += fmt.Sprintf("); con arreglo comprobado: %d.", s.Reparadas)
+	line += fmt.Sprintf("); con arreglo comprobado: %d", s.Reparadas)
+	if s.Reparadas > 0 {
+		line += fmt.Sprintf(" (%d sin cambiar ningún texto normal)", s.SinCambios)
+	}
+	line += "."
 	if s.UsosPorRevisar > 0 {
 		line += fmt.Sprintf("\nPuntos que confían en una defensa donde no sirve, para revisar: %d.", s.UsosPorRevisar)
 	}

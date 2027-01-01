@@ -198,8 +198,11 @@ type Summary struct {
 	MalUsadas     int `json:"mal_usadas"`
 	OtroProposito int `json:"otro_proposito"`
 	Reparadas     int `json:"reparadas"`
-	NoDefensas    int `json:"no_defensas"`
-	SinEjecutar   int `json:"sin_ejecutar"`
+	// SinCambios are the repaired ones whose fix leaves every normal text as
+	// a reader saw it.
+	SinCambios  int `json:"reparadas_sin_cambios"`
+	NoDefensas  int `json:"no_defensas"`
+	SinEjecutar int `json:"sin_ejecutar"`
 	// Dudosas are functions that one reading of the model calls a defence and
 	// the other does not. They do not count as tested defences.
 	Dudosas int `json:"dudosas"`
@@ -245,6 +248,9 @@ func Summarize(res Result) Summary {
 			}
 			if o.Fix != nil && o.Fix.Accepted && pr.Purpose != "other" {
 				s.Reparadas++
+				if o.Fix.VisibleChanges() == 0 {
+					s.SinCambios++
+				}
 			}
 		} else if o.Status == "not-a-defence" {
 			s.NoDefensas++

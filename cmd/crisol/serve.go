@@ -37,7 +37,7 @@ func runServe(args []string) int {
 	repair := fs.Bool("repair", true, "attempt to repair broken defences (default true)")
 	noModel := fs.Bool("no-model", false, "disable language model (use default HTML escaper call)")
 	all := fs.Bool("all", true, "also test functions that look like defences although no alarm names them")
-	rounds := fs.Int("rounds", 2, "repair rounds")
+	rounds := fs.Int("rounds", 3, "repair rounds")
 	jobs := fs.Int("jobs", 4, "functions tested at the same time; each one uses a container of 512 MB")
 	fragmentsInBody := fs.Bool("fragments-in-body", false, "supone que los archivos que no empiezan la página se incluyen en el texto de la página, y que ahí se llama a las funciones que escriben")
 	cacheDir := fs.String("cache", "", "directorio donde se guardan las respuestas del modelo (vacío: sin caché)")

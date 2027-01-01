@@ -56,7 +56,7 @@ Se revisaron 6 funciones: 4 resisten donde se usan y 1 está rota.
 1 función no fue escrita como defensa.
 Todas las funciones se pudieron probar.
 4 alarmas silenciadas, cada una revisada en su lugar.
-Defensas puestas a prueba: 5 (cumplen 2, a medias 2, no cumplen 0, escritas para otra cosa 1); con arreglo comprobado: 2.
+Defensas puestas a prueba: 5 (cumplen 2, a medias 2, no cumplen 0, escritas para otra cosa 1); con arreglo comprobado: 2 (2 sin cambiar ningún texto normal).
 ```
 
 | Función | Qué encontró Crisol |
@@ -95,7 +95,7 @@ Opciones de `crisol check`:
 | `-image` | Imagen de PHP para el banco de pruebas (por defecto `php:8.2-cli`). |
 | `-out` | Carpeta de resultados (por defecto `.crisol`). |
 | `-repair` | Propone arreglos para las defensas que se rompen donde se usan o que no cumplen del todo su propósito. |
-| `-rounds` | Intentos de arreglo por función (por defecto 2). |
+| `-rounds` | Intentos de arreglo por función (por defecto 3). |
 | `-jobs` | Funciones que se prueban a la vez (por defecto 4). Cada una usa un contenedor de 512 MB. El resultado no depende de este número. |
 | `-max` | Límite de funciones a probar. Con `-all` se reparte entre las que tienen alarmas y las demás, empezando por las que más se usan. |
 | `-all` | También prueba las funciones del proyecto que parecen defensas aunque ninguna alarma pase por ellas. De ellas no se concluye nada sobre las páginas y no se escribe ninguna regla. |

@@ -90,7 +90,26 @@ func tested(s pipeline.Summary) string {
 	} else if s.Reparadas > 1 {
 		line += fmt.Sprintf(" %d tienen un arreglo propuesto que pasó los mismos ataques.", s.Reparadas)
 	}
+	if s.Reparadas == 1 && s.SinCambios == 1 {
+		line += " El arreglo no cambia lo que se ve de ningún texto normal."
+	} else if s.Reparadas > 1 && s.SinCambios > 0 {
+		line += fmt.Sprintf(" De esos arreglos, %d no cambian lo que se ve de ningún texto normal.", s.SinCambios)
+	}
 	return line + "\n\n"
+}
+
+// fixResult says whether a fix passed the attacks and how many normal texts it
+// changes.
+func fixResult(fix *pipeline.Fix) string {
+	switch n := fix.VisibleChanges(); {
+	case !fix.Accepted:
+		return "no"
+	case n == 1:
+		return "sí, cambia 1 texto normal"
+	case n > 1:
+		return fmt.Sprintf("sí, cambia %d textos normales", n)
+	}
+	return "sí"
 }
 
 // Markdown generates a one-page Spanish report for the application owner.
@@ -283,10 +302,7 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 			}
 			fix := "—"
 			if o.Fix != nil {
-				fix = "no"
-				if o.Fix.Accepted {
-					fix = "sí"
-				}
+				fix = fixResult(o.Fix)
 			}
 			fmt.Fprintf(&rows, "| %s | %s:%d-%d | %s | %s | %s |\n",
 				o.Function, o.Path, o.StartLine, o.EndLine, classSpanish(o.Description.Class), purposeResultSpanish(purpose), fix)
@@ -490,11 +506,7 @@ func defenceQualitySection(res pipeline.Result) string {
 		}
 		fix := "no se intentó"
 		if o.Fix != nil {
-			if o.Fix.Accepted {
-				fix = "sí"
-			} else {
-				fix = "no"
-			}
+			fix = fixResult(o.Fix)
 		}
 		rows = append(rows, fmt.Sprintf("| %s (%s) | %s | %s | %s | %s | %s |\n",
 			o.Function, paramLabel(o.Param), classSpanish(o.Description.Class),

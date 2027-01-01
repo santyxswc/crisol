@@ -111,6 +111,18 @@ type Fix struct {
 	Failure  string   // failure reason if not accepted
 }
 
+// VisibleChanges counts the normal texts that a reader would see different with
+// the fix.
+func (f *Fix) VisibleChanges() int {
+	n := 0
+	for _, c := range f.Changes {
+		if c.Visible {
+			n++
+		}
+	}
+	return n
+}
+
 // Change records how a benign input's output changed after a fix.
 type Change struct {
 	Input   string // the benign input
@@ -1080,7 +1092,9 @@ func bareCallName(call string) string {
 	return strings.TrimSpace(call)
 }
 
-// attemptRepair tries to fix a broken function by iterating with the model.
+// attemptRepair tries to fix a broken function by iterating with the model. It
+// stops at the first fix that passes the attacks and leaves the normal texts as
+// they were, and otherwise keeps the one that changes the fewest of them.
 // A fix is judged as the function was: it cannot read state, and its runs
 // cannot lack a piece. The model sees and returns the text of the function or
 // method alone; a method is run back in its class.
@@ -1095,6 +1109,7 @@ func attemptRepair(
 	originalOutputs []bench.Output,
 ) *Fix {
 	var previousSource, failure string
+	var best *Fix
 	for round := 1; round <= cfg.Rounds; round++ {
 		targetPlace, breakInput, breakOutput := findBrokenPlace(places, originalOutputs)
 		if targetPlace == "" {
@@ -1147,7 +1162,16 @@ func attemptRepair(
 		}
 		fix.Round = round
 		fix.Source = fixedSource
-		return fix
+		if best == nil || fix.VisibleChanges() < best.VisibleChanges() {
+			best = fix
+		}
+		if best.VisibleChanges() == 0 {
+			break
+		}
+		previousSource, failure = fixedSource, changedTexts(fix)
+	}
+	if best != nil {
+		return best
 	}
 	if cfg.Log != nil {
 		fmt.Fprintf(cfg.Log, "%s: no fix passed the tests: %s\n", cand.Function, failure)
@@ -1159,6 +1183,21 @@ func attemptRepair(
 		Tried:    0,
 		Failure:  failure,
 	}
+}
+
+// changedTexts tells the model which normal texts its fix changes.
+func changedTexts(fix *Fix) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "It makes every attack harmless, but %d normal texts come out different from the original function. ", fix.VisibleChanges())
+	shown := 0
+	for _, c := range fix.Changes {
+		if c.Visible && shown < 4 {
+			fmt.Fprintf(&b, "%q gave %q and now gives %q. ", c.Input, c.Before, c.After)
+			shown++
+		}
+	}
+	b.WriteString("Keep what the original does with normal texts, such as removing tags or trimming, and add only what the attacks need")
+	return b.String()
 }
 
 // findBrokenPlace locates the first place that breaks the function and the
