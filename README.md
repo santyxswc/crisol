@@ -71,6 +71,27 @@ Defensas puestas a prueba: 5 (cumplen 2, a medias 2, no cumplen 0, escritas para
 El informe completo de esa ejecución está en
 [examples/tienda/informe.md](examples/tienda/informe.md).
 
+## Resultados
+
+Medido el 1 de enero de 2027 en 17 aplicaciones PHP de código abierto, hasta 300
+funciones de cada una, con modelos abiertos. Cada «no cumple» se leyó a mano. Los
+nombres no se publican: una defensa floja no prueba que una página sea vulnerable.
+
+| | |
+|---|---|
+| Defensas propias para una página puestas a prueba | 76 |
+| Cumplen | 43 |
+| Cumplen a medias: sirven en un lugar y se rompen en otro básico | 29 |
+| No cumplen | 4, de las que 2 lo son de verdad y 2 estaban mal clasificadas |
+| Con un arreglo que pasó los mismos 24 431 ataques | 32 de las 33 que fallan |
+| Alarmas del analizador silenciadas | ninguna |
+
+¿Basta con preguntarle al modelo? En 16 aplicaciones se le preguntó por 125
+funciones sin ejecutarlas, lugar por lugar. En 28 dijo que al menos un lugar era
+seguro y un ataque lo rompía. En el cuerpo y en los atributos entre comillas casi
+no se equivoca (2 veces en 375 respuestas); falla sobre todo dentro de
+JavaScript y en los atributos sin comillas.
+
 ## Uso
 
 Hace falta Go 1.27, Docker y sink-php compilado desde su rama `main`: el
