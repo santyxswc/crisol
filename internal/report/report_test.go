@@ -467,6 +467,105 @@ func TestMarkdown_Unplaced(t *testing.T) {
 	}
 }
 
+// htmlOutcome builds an outcome of the given status with the given class and
+// verdicts for the three places that judge an html-escaper.
+func htmlOutcome(status string, body, attrD, attrS bool, fix *pipeline.Fix) pipeline.Outcome {
+	return pipeline.Outcome{
+		Function: "clean_input", Path: "lib.php", StartLine: 2, EndLine: 4, Findings: 1, Param: 0, Status: status,
+		Description: propose.Description{Class: "html-escaper"},
+		Places: []facts.PlaceVerdict{
+			{Place: "html-body", Resists: body, Inputs: 100, BrokenBy: "<script>", Output: "<script>"},
+			{Place: "attr-double", Resists: attrD, Inputs: 100},
+			{Place: "attr-single", Resists: attrS, Inputs: 100, BrokenBy: "a|b`c", Output: "a|b`c"},
+		},
+		Fix: fix,
+	}
+}
+
+// TestMarkdown_DefenceQuality: the section judges each tested defence against
+// its purpose, shows the attack that breaks it and whether a fix held, and
+// says that a failing purpose does not prove a vulnerable page.
+func TestMarkdown_DefenceQuality(t *testing.T) {
+	t.Parallel()
+	res := pipeline.Result{Outcomes: []pipeline.Outcome{
+		htmlOutcome("resists", true, true, true, nil),
+		htmlOutcome(pipeline.StatusUnplaced, true, true, false, nil),
+		htmlOutcome("broken", false, true, true, &pipeline.Fix{Accepted: true, Round: 1}),
+		htmlOutcome("broken", false, true, true, &pipeline.Fix{Accepted: false, Round: 2}),
+		{Function: "limpia", Status: "not-run", Description: propose.Description{Class: "html-escaper"}},
+	}}
+	out := string(Markdown(res, "p", time.Time{}))
+	for _, want := range []string{
+		"## Qué tan buenas son las defensas",
+		"| clean_input (primer parámetro) | escrita para escapar HTML | cumple | — | — | no se intentó |",
+		"| clean_input (primer parámetro) | escrita para escapar HTML | cumple a medias |",
+		"| clean_input (primer parámetro) | escrita para escapar HTML | no cumple |",
+		"| `<script>` |",
+		"a\\|b\\`c", // pipes and backticks escaped inside the cell
+		"| sí |",
+		"| no |",
+		"no prueba que una página sea vulnerable",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report lacks %q:\n%s", want, out)
+		}
+	}
+	// Every row of the table keeps its six cells.
+	inTable := false
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "| Función | Para qué") {
+			inTable = true
+			continue
+		}
+		if inTable {
+			if !strings.HasPrefix(line, "|") {
+				inTable = false
+				continue
+			}
+			if strings.Contains(line, "\\|") {
+				continue // escaped pipes of the attack text are data, not cell borders
+			}
+			if n := strings.Count(line, "|"); n != 7 {
+				t.Errorf("table row has %d cells, want 6: %s", n-1, line)
+			}
+		}
+	}
+	if strings.Count(out, "| no se intentó |") != 2 {
+		t.Errorf("the function that did not run must not be in the table:\n%s", out)
+	}
+}
+
+// TestMarkdown_DefenceQualityLongCell: an attack longer than 80 characters is
+// shortened so the table stays readable.
+func TestMarkdown_DefenceQualityLongCell(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("x", 200) + "<svg>"
+	outcome := htmlOutcome("broken", false, true, true, nil)
+	outcome.Places[0].BrokenBy = long
+	outcome.Places[0].Output = long
+	out := string(Markdown(pipeline.Result{Outcomes: []pipeline.Outcome{outcome}}, "p", time.Time{}))
+	if strings.Contains(out, long) {
+		t.Error("the attack was not shortened")
+	}
+	if !strings.Contains(out, strings.Repeat("x", 80)+"…") {
+		t.Error("the shortened attack is missing")
+	}
+}
+
+// TestMarkdown_NoDefenceQualityWithoutTestedDefence: the section is left out
+// when no function is a tested defence.
+func TestMarkdown_NoDefenceQualityWithoutTestedDefence(t *testing.T) {
+	t.Parallel()
+	res := pipeline.Result{Outcomes: []pipeline.Outcome{
+		{Function: "ext", Status: "not-a-defence", Description: propose.Description{Class: "none"}},
+		{Function: "esc", Status: "resists", Description: propose.Description{Class: pipeline.ClassUntold}},
+	}}
+	out := string(Markdown(res, "p", time.Time{}))
+	if strings.Contains(out, "## Qué tan buenas son las defensas") {
+		t.Errorf("the section should be left out without tested defences:\n%s", out)
+	}
+}
+
 // TestMarkdown_Withdrawn: a withdrawn rule names in Spanish the place where it
 // silenced an alarm.
 func TestMarkdown_Withdrawn(t *testing.T) {

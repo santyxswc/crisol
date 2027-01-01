@@ -40,3 +40,22 @@ func TestSummaryOfFunctionsThatReadState(t *testing.T) {
 		}
 	}
 }
+
+// TestDefenceLine checks the line that counts the defences.
+func TestDefenceLine(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		in   pipeline.Summary
+		want string
+	}{
+		{pipeline.Summary{DefensasProbadas: 3, Cumplen: 1, Parciales: 1, Fallan: 1, Reparadas: 2},
+			"Defensas puestas a prueba: 3 (cumplen 1, a medias 1, no cumplen 1); con arreglo comprobado: 2."},
+		{pipeline.Summary{DefensasProbadas: 2, Cumplen: 1, OtroProposito: 1},
+			"Defensas puestas a prueba: 2 (cumplen 1, a medias 0, no cumplen 0, escritas para otra cosa 1); con arreglo comprobado: 0."},
+	}
+	for _, tt := range tests {
+		if got := defenceLine(tt.in); got != tt.want {
+			t.Errorf("got  %s\nwant %s", got, tt.want)
+		}
+	}
+}

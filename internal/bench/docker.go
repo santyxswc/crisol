@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,6 +28,9 @@ const (
 	// client has ended or has been killed.
 	pipeWait = 5 * time.Second
 )
+
+// runs counts the containers started, so that two names are never equal.
+var runs atomic.Int64
 
 // Docker runs bench jobs in a locked-down container.
 type Docker struct {
@@ -113,7 +117,7 @@ func (d *Docker) Run(ctx context.Context, job Job) (Result, error) {
 	}
 
 	// Create a unique container name
-	containerName := fmt.Sprintf("crisol-bench-%d", time.Now().UnixNano())
+	containerName := fmt.Sprintf("crisol-bench-%d-%d", time.Now().UnixNano(), runs.Add(1))
 
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

@@ -1,0 +1,167 @@
+/*
+ * @file purpose.go
+ * @brief Judges a tested defence function against what it was written for (HTML or JS escaping).
+ * @author Santiago Caicedo
+ */
+
+package pipeline
+
+import (
+	"github.com/santyxswc/crisol/internal/facts"
+	"github.com/santyxswc/crisol/internal/place"
+)
+
+// PurposeResult holds the judgement of a function against its declared purpose
+// and the place verdict that shows the failure (if any).
+type PurposeResult struct {
+	Purpose string             // "holds", "fails", "partial", "other", or ""
+	Verdict facts.PlaceVerdict // the first broken place of the purpose places, empty when Purpose is "holds" or ""
+}
+
+// Purpose judges an outcome against what the function was written for.
+// A function is a tested defence when its battery ran (status resists, broken or unplaced)
+// and its class is not "", "none", "insufficient" or ClassUntold.
+// Returns "" when the function is not a tested defence.
+// A missing verdict for one of the purpose places also gives "".
+// This is a statement about the function against what it was written for.
+// It is NOT a statement that the application is vulnerable: that depends on
+// where the project writes the result of the function.
+func Purpose(o Outcome) PurposeResult {
+	// Check if it's a tested defence
+	if o.Status != "resists" && o.Status != "broken" && o.Status != StatusUnplaced {
+		return PurposeResult{Purpose: ""}
+	}
+	if o.Description.Class == "" || o.Description.Class == "none" || o.Description.Class == "insufficient" || o.Description.Class == ClassUntold {
+		return PurposeResult{Purpose: ""}
+	}
+
+	// Helper to get a verdict by place
+	getVerdict := func(placeName string) (facts.PlaceVerdict, bool) {
+		for _, v := range o.Places {
+			if v.Place == placeName {
+				return v, true
+			}
+		}
+		return facts.PlaceVerdict{}, false
+	}
+
+	// html-escaper: html-body, attr-double, attr-single
+	if o.Description.Class == "html-escaper" {
+		body, okBody := getVerdict("html-body")
+		attrD, okAttrD := getVerdict("attr-double")
+		attrS, okAttrS := getVerdict("attr-single")
+
+		if !okBody || !okAttrD || !okAttrS {
+			return PurposeResult{Purpose: ""}
+		}
+
+		if body.Resists && attrD.Resists && attrS.Resists {
+			return PurposeResult{Purpose: "holds"}
+		}
+		if !body.Resists {
+			return PurposeResult{Purpose: "fails", Verdict: body}
+		}
+		// body resists, at least one attribute broken
+		if !attrD.Resists {
+			return PurposeResult{Purpose: "partial", Verdict: attrD}
+		}
+		return PurposeResult{Purpose: "partial", Verdict: attrS}
+	}
+
+	// js-escaper: script-double, script-single
+	if o.Description.Class == "js-escaper" {
+		scriptD, okScriptD := getVerdict("script-double")
+		scriptS, okScriptS := getVerdict("script-single")
+
+		if !okScriptD || !okScriptS {
+			return PurposeResult{Purpose: ""}
+		}
+
+		if scriptD.Resists && scriptS.Resists {
+			return PurposeResult{Purpose: "holds"}
+		}
+		if !scriptD.Resists && !scriptS.Resists {
+			return PurposeResult{Purpose: "fails", Verdict: scriptD}
+		}
+		// one holds, one broken
+		if !scriptD.Resists {
+			return PurposeResult{Purpose: "partial", Verdict: scriptD}
+		}
+		return PurposeResult{Purpose: "partial", Verdict: scriptS}
+	}
+
+	// any other class
+	return PurposeResult{Purpose: "other"}
+}
+
+// purposePlaces returns the places that judge the purpose of a class: the
+// HTML places for an html-escaper, the script places for a js-escaper. It is
+// nil for any other class, whose purpose is not judged.
+func purposePlaces(class string) []place.Place {
+	switch class {
+	case "html-escaper":
+		return []place.Place{place.HTMLBody, place.AttrDouble, place.AttrSingle}
+	case "js-escaper":
+		return []place.Place{place.ScriptDouble, place.ScriptSingle}
+	}
+	return nil
+}
+
+// Summary holds the counts for a pipeline run, labelled in Spanish.
+// The counts speak of the defences, not of the application: that a defence
+// does not hold its purpose does not prove that a page is vulnerable.
+type Summary struct {
+	Alarmas            int `json:"alarmas"`
+	AlarmasRestantes   int `json:"alarmas_restantes"`
+	AlarmasSilenciadas int `json:"alarmas_silenciadas"`
+	Funciones          int `json:"funciones"`
+	DefensasProbadas   int `json:"defensas_probadas"`
+	Cumplen            int `json:"cumplen"`
+	Parciales          int `json:"parciales"`
+	Fallan             int `json:"fallan"`
+	OtroProposito      int `json:"otro_proposito"`
+	Reparadas          int `json:"reparadas"`
+	NoDefensas         int `json:"no_defensas"`
+	SinEjecutar        int `json:"sin_ejecutar"`
+	// AtaquesPorDefensa is how many attacks each tested defence received.
+	AtaquesPorDefensa int `json:"ataques_por_defensa"`
+}
+
+// Summarize builds a Summary from a pipeline Result.
+// A function tested on two parameters counts as two outcomes.
+func Summarize(res Result) Summary {
+	var s Summary
+
+	s.Alarmas = res.Before
+	s.AlarmasRestantes = res.After
+	s.AlarmasSilenciadas = res.Silenced
+	s.Funciones = len(res.Outcomes)
+
+	for _, o := range res.Outcomes {
+		pr := Purpose(o)
+		if pr.Purpose != "" {
+			s.DefensasProbadas++
+			if pr.Purpose == "holds" {
+				s.Cumplen++
+			} else if pr.Purpose == "partial" {
+				s.Parciales++
+			} else if pr.Purpose == "fails" {
+				s.Fallan++
+			} else if pr.Purpose == "other" {
+				s.OtroProposito++
+			}
+			for _, p := range o.Places {
+				s.AtaquesPorDefensa = max(s.AtaquesPorDefensa, p.Inputs)
+			}
+			if o.Fix != nil && o.Fix.Accepted {
+				s.Reparadas++
+			}
+		} else if o.Status == "not-a-defence" {
+			s.NoDefensas++
+		} else {
+			s.SinEjecutar++
+		}
+	}
+
+	return s
+}

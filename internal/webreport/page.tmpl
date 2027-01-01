@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Informe de defensas — {{.Project}}</title>
+<style>
+:root {
+  --bg: #fafaf7; --fg: #1c1c1c; --muted: #55554f; --card: #ffffff;
+  --line: #d8d8d0; --ok: #1a6b3c; --okbg: #e2f3e8; --bad: #a02020;
+  --badbg: #fbe5e5; --codebg: #f0f0ea; --accent: #2a4d69;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1b18; --fg: #e8e8e2; --muted: #a8a89e; --card: #242420;
+    --line: #3d3d36; --ok: #7fd39f; --okbg: #24382b; --bad: #f09696;
+    --badbg: #402424; --codebg: #2b2b26; --accent: #9dbdd8;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 1.5rem 1rem 3rem; background: var(--bg); color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 1rem; line-height: 1.55;
+}
+main { max-width: 60rem; margin: 0 auto; }
+h1 { font-size: 1.7rem; margin: 0 0 .3rem; line-height: 1.25; }
+h2 { font-size: 1.25rem; margin: 2.5rem 0 .8rem; color: var(--accent); }
+h3 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
+.generated { color: var(--muted); margin: 0 0 1rem; }
+.summary { font-size: 1.15rem; max-width: 46rem; }
+.figures { display: flex; flex-wrap: wrap; gap: .8rem; margin: 1.5rem 0; padding: 0; list-style: none; }
+.figures li {
+  background: var(--card); border: 1px solid var(--line); border-radius: .5rem;
+  padding: .7rem 1rem; min-width: 8.5rem; text-align: center;
+}
+.figures .num { display: block; font-size: 1.9rem; font-weight: 700; }
+.figures .lbl { color: var(--muted); font-size: .85rem; }
+.card {
+  background: var(--card); border: 1px solid var(--line); border-left: .35rem solid var(--bad);
+  border-radius: .5rem; padding: 1rem 1.2rem; margin: 1rem 0;
+}
+.card h3 { margin-top: 0; }
+.file { color: var(--muted); font-weight: 400; font-size: .95rem; }
+pre, code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .9rem;
+}
+pre {
+  background: var(--codebg); border: 1px solid var(--line); border-radius: .4rem;
+  padding: .6rem .8rem; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+}
+.block-title { font-weight: 600; margin: .8rem 0 .2rem; }
+.danger { margin: .4rem 0; }
+table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+th, td { border: 1px solid var(--line); padding: .45rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--codebg); }
+.chip {
+  display: inline-block; border-radius: .8rem; padding: .05rem .6rem;
+  font-size: .8rem; margin: .1rem .15rem .1rem 0; border: 1px solid;
+}
+.chip.resists { background: var(--okbg); color: var(--ok); border-color: var(--ok); }
+.chip.broken { background: var(--badbg); color: var(--bad); border-color: var(--bad); }
+.group { margin: 1rem 0; }
+.group p { margin: .2rem 0; }
+ul { margin: .3rem 0; padding-left: 1.4rem; }
+.fix-label { font-weight: 600; }
+.howto ol { padding-left: 1.4rem; }
+.howto li { margin: .35rem 0; }
+@media (max-width: 40rem) { body { padding: 1rem .6rem 2rem; } h1 { font-size: 1.4rem; } }
+@media print {
+  body { background: #fff; color: #000; padding: 0; }
+  .card, .figures li { border-color: #999; }
+  h2 { margin-top: 1.5rem; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Informe de defensas — {{.Project}}</h1>
+<p class="generated">Generado: {{.When}}</p>
+<p class="summary">{{.Sentence}}</p>
+
+<ul class="figures">
+{{range .Figures}}<li><span class="num">{{.Value}}</span><span class="lbl">{{.Label}}</span></li>
+{{end}}</ul>
+
+{{if .Broken}}
+<h2>Defensas rotas</h2>
+{{range .Broken}}
+<section class="card">
+<h3>{{.Name}} <span class="file">({{.Path}}, líneas {{.Lines}})</span></h3>
+{{range .Places}}
+<h4 class="block-title">{{.Label}}</h4>
+<p>{{.Summary}}</p>
+{{if .Broke}}
+<p class="block-title">Se probó con este ataque:</p>
+<pre>{{.Attack}}</pre>
+<p class="block-title">La función devolvió:</p>
+<pre>{{.Output}}</pre>
+<p class="danger">{{.Danger}}</p>
+{{end}}
+{{end}}
+{{if .Elsewhere}}
+<p>En lugares donde el proyecto no la usa hoy también se rompería: {{range $i, $e := .Elsewhere}}{{if $i}}, {{end}}{{$e}}{{end}}.</p>
+{{end}}
+{{if .Fix}}
+<p class="fix-label">Arreglo comprobado:</p>
+<pre>{{.Fix.Source}}</pre>
+<p>Este arreglo pasó las mismas pruebas de ataque que rompían a la función. {{.Fix.Changes}}</p>
+{{end}}
+</section>
+{{end}}
+{{end}}
+
+{{if .HasResists}}
+<h2>Defensas que resisten</h2>
+<table>
+<thead><tr><th scope="col">Función</th><th scope="col">Archivo</th><th scope="col">Líneas</th><th scope="col">Lugares donde se usa</th><th scope="col">Entradas probadas</th></tr></thead>
+<tbody>
+{{range .Resists}}<tr>
+<td>{{.Name}}</td><td>{{.Path}}</td><td>{{.Lines}}</td>
+<td>{{if .Chips}}{{range .Chips}}<span class="chip {{if .Broken}}broken{{else}}resists{{end}}">{{if .Broken}}rota: {{end}}{{.Label}}</span>
+{{end}}{{else}}—{{end}}</td>
+<td>{{.Inputs}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{end}}
+
+{{if .HasUntested}}
+<h2>Lo que no se pudo probar</h2>
+{{range .Untested}}
+<div class="group">
+<p>{{.Reason}}:</p>
+<ul>{{range .Functions}}<li>{{.}}</li>
+{{end}}</ul>
+</div>
+{{end}}
+{{end}}
+
+<h2 class="howto">Cómo leer este informe</h2>
+<ol>
+<li>Cada función del proyecto se ejecutó de verdad, una por una, para producir estos resultados.</li>
+<li>Que una defensa resiste significa que ningún ataque de la batería la rompió en los lugares probados; no es una prueba matemática de que resista cualquier ataque.</li>
+<li>Cuando no se pudo saber en qué lugar de la página se escribe el resultado de una función, sobre ese uso no se concluye nada.</li>
+<li>No se cambió ningún archivo del proyecto: los arreglos que se muestran son solo una sugerencia para que una persona los revise.</li>
+<li>No se envió nada al sitio real: todo ocurrió aislado, con cadenas de prueba.</li>
+</ol>
+</main>
+</body>
+</html>

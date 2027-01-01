@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"github.com/santyxswc/crisol/internal/llm"
 	"github.com/santyxswc/crisol/internal/pipeline"
 	"github.com/santyxswc/crisol/internal/report"
+	"github.com/santyxswc/crisol/internal/webreport"
 )
 
 const version = "0.1.0"
@@ -36,6 +38,8 @@ func main() {
 	switch cmd {
 	case "check":
 		os.Exit(runCheck(args))
+	case "compare":
+		os.Exit(runCompare(args, os.Stdout, nil))
 	case "places":
 		os.Exit(runPlaces(args, os.Stdout))
 	case "version":
@@ -54,6 +58,7 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, "commands:")
 	fmt.Fprintln(os.Stderr, "  check <project dir>   Scan project, test candidate sanitizers, and report results")
 	fmt.Fprintln(os.Stderr, "  places <project dir>  Count the places where the XSS findings write, and why some are unknown")
+	fmt.Fprintln(os.Stderr, "  compare <project dir> Ask the model what the execution already proved, and measure its errors")
 	fmt.Fprintln(os.Stderr, "  version               Print version")
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "Run 'crisol <command> -h' for its flags.")
@@ -70,6 +75,7 @@ func runCheck(args []string) int {
 	repair := fs.Bool("repair", false, "attempt to repair broken defences")
 	noModel := fs.Bool("no-model", false, "disable language model (use default HTML escaper call)")
 	rounds := fs.Int("rounds", 2, "repair rounds")
+	jobs := fs.Int("jobs", 4, "functions tested at the same time; each one uses a container of 512 MB")
 	fragmentsInBody := fs.Bool("fragments-in-body", false, "supone que los archivos que no empiezan la página se incluyen en el texto de la página, y que ahí se llama a las funciones que escriben")
 
 	if err := fs.Parse(args); err != nil {
@@ -147,6 +153,7 @@ func runCheck(args []string) int {
 		Max:     *max,
 		Repair:  *repair,
 		Rounds:  *rounds,
+		Jobs:    *jobs,
 		Log:     logFile,
 
 		FragmentsInBody: *fragmentsInBody,
@@ -167,13 +174,46 @@ func runCheck(args []string) int {
 		return 2
 	}
 
+	// Shareable HTML report for non-programmers.
+	htmlPath := filepath.Join(*outDir, "informe.html")
+	htmlBytes, err := webreport.HTML(result, filepath.Base(projectAbs), time.Now())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "writing HTML report: %v\n", err)
+		return 2
+	}
+	if err := os.WriteFile(htmlPath, htmlBytes, 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "writing HTML report: %v\n", err)
+		return 2
+	}
+
+	summary := pipeline.Summarize(result)
+	data, err := json.MarshalIndent(summary, "", "  ")
+	if err == nil {
+		err = os.WriteFile(filepath.Join(*outDir, "resumen.json"), append(data, '\n'), 0o644)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "writing summary: %v\n", err)
+		return 2
+	}
+
 	brokenCount := printSummary(os.Stdout, result, projectDir, reportPath)
+	fmt.Println(defenceLine(summary))
+	fmt.Printf("Informe para compartir: %s\n", htmlPath)
 
 	// Exit status: 0 = no broken, 1 = some broken, 2 = error
 	if brokenCount > 0 {
 		return 1
 	}
 	return 0
+}
+
+// defenceLine says how the defences did against what they were written for.
+func defenceLine(s pipeline.Summary) string {
+	line := fmt.Sprintf("Defensas puestas a prueba: %d (cumplen %d, a medias %d, no cumplen %d", s.DefensasProbadas, s.Cumplen, s.Parciales, s.Fallan)
+	if s.OtroProposito > 0 {
+		line += fmt.Sprintf(", escritas para otra cosa %d", s.OtroProposito)
+	}
+	return line + fmt.Sprintf("); con arreglo comprobado: %d.", s.Reparadas)
 }
 
 // printSummary writes the summary of a run to w and returns the number of
