@@ -50,6 +50,7 @@ type Idx struct {
 	decls   map[string][]Decl       // Lowercase function name -> declarations
 	all     map[string][]Decl       // The same, with the stand-ins of the tests
 	methods map[string][]MethodDecl // Lowercase "class::method" -> declarations
+	consts  map[string][]constDef   // Exact constant name -> definitions
 }
 
 // Index walks every .php file under root and records the functions declared
@@ -59,6 +60,7 @@ func Index(root string) (*Idx, error) {
 	idx := &Idx{
 		decls:   make(map[string][]Decl),
 		methods: make(map[string][]MethodDecl),
+		consts:  make(map[string][]constDef),
 	}
 
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -71,11 +73,17 @@ func Index(root string) (*Idx, error) {
 		if !strings.HasSuffix(strings.ToLower(path), ".php") {
 			return nil
 		}
-		decls, methods, err := indexFile(path)
+		decls, methods, consts, err := indexFile(path)
 		if err != nil {
 			// Log but continue
 			fmt.Fprintf(os.Stderr, "indexing %s: %v\n", path, err)
 			return nil
+		}
+		for _, def := range consts {
+			if inTests(root, path) {
+				continue
+			}
+			idx.consts[def.c.Name] = append(idx.consts[def.c.Name], def)
 		}
 		for _, decl := range decls {
 			name := strings.ToLower(declName(decl.Source))
@@ -95,6 +103,16 @@ func Index(root string) (*Idx, error) {
 		idx.decls[name] = withoutTests(root, list)
 	}
 	return idx, nil
+}
+
+// inTests reports whether path is a file of the tests of the project.
+func inTests(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		rel = path
+	}
+	parts := strings.Split(strings.ToLower(filepath.ToSlash(filepath.Dir(rel))), "/")
+	return slices.Contains(parts, "test") || slices.Contains(parts, "tests")
 }
 
 // withoutTests leaves out the declarations in the tests of the project when
@@ -120,26 +138,26 @@ func withoutTests(root string, list []Decl) []Decl {
 
 // indexFile parses a single PHP file and returns top-level function declarations
 // and method declarations inside classes.
-func indexFile(path string) ([]Decl, []MethodDecl, error) {
+func indexFile(path string) ([]Decl, []MethodDecl, []constDef, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer f.Close()
 
 	data, err := io.ReadAll(f)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	return parseDecls(string(data), path)
 }
 
 // parseDecls finds the function and method declarations of a file.
-func parseDecls(src, path string) ([]Decl, []MethodDecl, error) {
+func parseDecls(src, path string) ([]Decl, []MethodDecl, []constDef, error) {
 	sc := scanner{src: src, code: blank(src), path: path}
 	sc.scan(0, len(src), "")
-	return sc.decls, sc.methods, nil
+	return sc.decls, sc.methods, findConstants(src), nil
 }
 
 // declName extracts the function name from a declaration source.
