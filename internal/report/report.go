@@ -161,6 +161,9 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 	}
 	buf.WriteString("\n\n")
 
+	// Qué tan buenas son las defensas
+	buf.WriteString(defenceQualitySection(res))
+
 	// Defensas rotas
 	if len(brokenOutcomes) > 0 {
 		buf.WriteString("## Defensas rotas\n\n")
@@ -338,6 +341,80 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 	buf.WriteString("\n")
 
 	return buf.Bytes()
+}
+
+// purposeResultSpanish names in Spanish how a defence fares against what it
+// was written for.
+func purposeResultSpanish(purpose string) string {
+	switch purpose {
+	case "holds":
+		return "cumple"
+	case "partial":
+		return "cumple a medias"
+	case "fails":
+		return "no cumple"
+	case "other":
+		return "otro propósito"
+	}
+	return purpose
+}
+
+// shortenCell shortens a text to at most 80 characters and marks the cut.
+func shortenCell(s string) string {
+	runes := []rune(s)
+	if len(runes) <= 80 {
+		return s
+	}
+	return string(runes[:80]) + "…"
+}
+
+// escapeCell makes a text safe inside a Markdown code span in a table cell:
+// it shortens it and escapes the backticks and the pipes.
+func escapeCell(s string) string {
+	return escapePipe(escapeBackticks(shortenCell(s)))
+}
+
+// defenceQualitySection judges each tested defence against what it was
+// written for. A function that fails its purpose does not prove that a page
+// is vulnerable: that depends on where its result is written. The section is
+// left out when there is no tested defence.
+func defenceQualitySection(res pipeline.Result) string {
+	var rows []string
+	for _, o := range res.Outcomes {
+		pr := pipeline.Purpose(o)
+		if pr.Purpose == "" {
+			continue
+		}
+		attack, output := "—", "—"
+		if pr.Verdict.BrokenBy != "" || pr.Verdict.Output != "" {
+			attack = "`" + escapeCell(pr.Verdict.BrokenBy) + "`"
+			output = "`" + escapeCell(pr.Verdict.Output) + "`"
+		}
+		fix := "no se intentó"
+		if o.Fix != nil {
+			if o.Fix.Accepted {
+				fix = "sí"
+			} else {
+				fix = "no"
+			}
+		}
+		rows = append(rows, fmt.Sprintf("| %s (%s) | %s | %s | %s | %s | %s |\n",
+			o.Function, paramLabel(o.Param), classSpanish(o.Description.Class),
+			purposeResultSpanish(pr.Purpose), attack, output, fix))
+	}
+	if len(rows) == 0 {
+		return ""
+	}
+	var buf bytes.Buffer
+	buf.WriteString("## Qué tan buenas son las defensas\n\n")
+	buf.WriteString("| Función | Para qué fue escrita | Resultado | Ataque que la rompe | Lo que devolvió | Arreglo comprobado |\n")
+	buf.WriteString("|---|---|---|---|---|---|\n")
+	for _, row := range rows {
+		buf.WriteString(row)
+	}
+	buf.WriteString("\n")
+	buf.WriteString("Que una función no cumpla su propósito no prueba que una página sea vulnerable: eso depende del lugar donde el proyecto escribe su resultado.\n\n")
+	return buf.String()
 }
 
 // formatBrokenDefence formats a single broken defence outcome.

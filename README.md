@@ -4,6 +4,7 @@ Crisol pone a prueba las funciones de limpieza que una aplicación PHP
 escribió por su cuenta. Las ejecuta contra miles de entradas de ataque y
 dice cuáles resisten, cuáles se rompen y con qué entrada exacta. Para las
 rotas propone un arreglo y lo somete a la misma prueba antes de mostrarlo.
+Cada ejecución deja además `informe.html`, una página para compartir con personas que no programan.
 
 Está en desarrollo para la Huawei ICT Competition 2026–2027, categoría
 Innovación. Trabaja sobre [sink-php](https://github.com/santyxswc/sink-php),
@@ -91,6 +92,7 @@ Opciones de `crisol check`:
 | `-out` | Carpeta de resultados (por defecto `.crisol`). |
 | `-repair` | Propone arreglos para las funciones rotas. |
 | `-rounds` | Intentos de arreglo por función (por defecto 2). |
+| `-jobs` | Funciones que se prueban a la vez (por defecto 4). Cada una usa un contenedor de 512 MB. El resultado no depende de este número. |
 | `-max` | Límite de funciones a probar. |
 | `-fragments-in-body` | Supone que los archivos que no empiezan la página se incluyen en el texto de la página, y que ahí se llama a las funciones que escriben. Sin ella, el lugar de esas salidas es desconocido. |
 | `-no-model` | Ejecuta sin modelo: prueba y reporta, pero no silencia nada. |
@@ -108,6 +110,20 @@ bin/crisol places -sink-php /ruta/a/sink-php examples/tienda
 | `-sink-php` | Ruta del binario de sink-php. |
 | `-fragments-in-body` | La misma suposición que en `check`. |
 | `-list` | Con un motivo de la tabla, como `nested`, lista `archivo:línea:columna` de sus puntos. |
+
+`crisol compare` tampoco prueba nada: pregunta al modelo, función por
+función, si su resultado es seguro en cada lugar, y compara sus respuestas con
+lo que la ejecución ya comprobó. Cuenta acuerdos, falsos seguros (el modelo
+dijo seguro y un ataque rompió) y falsas alarmas.
+
+```bash
+bin/crisol compare -facts .crisol/facts.json examples/tienda
+```
+
+| Opción | Qué hace |
+|---|---|
+| `-facts` | Ruta del archivo `facts.json` que produjo `check` (obligatorio). |
+| `-out` | Directorio de salida; por omisión el del archivo de facts. |
 
 En la carpeta de resultados de `check` quedan `informe.md`, `facts.json` (lo
 comprobado, con la huella del código de cada función), `rules/crisol.yaml`

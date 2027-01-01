@@ -64,6 +64,7 @@ type Config struct {
 	Repair  bool         // whether to attempt repairs
 	Rounds  int          // repair rounds per candidate
 	Log     io.Writer    // optional log destination
+	Jobs    int          // functions tested at the same time (0 or 1 = one by one)
 
 	// FragmentsInBody takes the files that do not start the page to be
 	// included in its text. Without it their places of use are unknown.
@@ -146,15 +147,8 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 		candidates = candidates[:cfg.Max]
 	}
 
-	var outcomes []Outcome
 	store := &facts.Store{}
-	for _, cand := range candidates {
-		for _, param := range collectParams(cand) {
-			outcome := processCandidate(ctx, cfg, cand, store, param, depIdx)
-			outcomes = append(outcomes, outcome)
-			logCandidate(cfg.Log, outcome)
-		}
-	}
+	outcomes := processAll(ctx, cfg, candidates, store, depIdx)
 
 	factsFile := filepath.Join(cfg.OutDir, "facts.json")
 	if err := store.Save(factsFile); err != nil {
@@ -176,6 +170,45 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 
 		FragmentsInBody: cfg.FragmentsInBody,
 	}, nil
+}
+
+// processAll tests every parameter of the candidates, cfg.Jobs at a time. The
+// outcomes, the facts and the log keep the order of the candidates, so that the
+// result does not depend on which one ends first.
+func processAll(ctx context.Context, cfg Config, candidates []engine.Candidate, store *facts.Store, depIdx *deps.Idx) []Outcome {
+	type task struct {
+		cand    engine.Candidate
+		param   int
+		store   facts.Store
+		outcome Outcome
+		done    chan struct{}
+	}
+	var tasks []*task
+	for _, cand := range candidates {
+		for _, param := range collectParams(cand) {
+			tasks = append(tasks, &task{cand: cand, param: param, done: make(chan struct{})})
+		}
+	}
+	slots := make(chan struct{}, max(cfg.Jobs, 1))
+	go func() {
+		for _, t := range tasks {
+			slots <- struct{}{}
+			go func() {
+				defer func() { <-slots; close(t.done) }()
+				t.outcome = processCandidate(ctx, cfg, t.cand, &t.store, t.param, depIdx)
+			}()
+		}
+	}()
+	outcomes := make([]Outcome, 0, len(tasks))
+	for _, t := range tasks {
+		<-t.done
+		for _, f := range t.store.Facts {
+			store.Put(f)
+		}
+		outcomes = append(outcomes, t.outcome)
+		logCandidate(cfg.Log, t.outcome)
+	}
+	return outcomes
 }
 
 // filterXSSCandidates keeps only candidates that have at least one XSS finding.
@@ -318,6 +351,13 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 	}
 	if cfg.Repair && cfg.Model != nil && status == "broken" && len(places) > 0 {
 		outcome.Fix = attemptRepair(ctx, cfg, cand, subj, depIdx, desc, places, result.Outputs)
+	} else if cfg.Repair && cfg.Model != nil && status == StatusUnplaced {
+		// The battery ran and the purpose places have a verdict, so a
+		// function that fails its purpose can be repaired even when its
+		// place of use is unknown. It still gets no rule.
+		if pr := Purpose(outcome); pr.Purpose == "fails" || pr.Purpose == "partial" {
+			outcome.Fix = attemptRepair(ctx, cfg, cand, subj, depIdx, desc, purposePlaces(desc.Class), result.Outputs)
+		}
 	}
 	return outcome
 }
