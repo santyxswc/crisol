@@ -1,10 +1,14 @@
 # Informe de defensas — tienda
 
-Generado: 2027-01-01 02:11:20
+Generado: 2027-01-01 03:36:34
 
 ## Resumen
 
-El analizador levantó 8 alarmas; tras aplicar las defensas que resisten quedan 4. Se probaron 6 funciones del proyecto: 4 resisten, 1 está rota y 1 tiene un arreglo propuesto que pasó las mismas pruebas de ataque. 1 función no fue escrita como defensa. Las 4 alarmas que dejaron de salir se revisaron una por una: la función por la que pasa cada una resiste en el lugar donde se escribe.
+El analizador levantó 8 alarmas; tras aplicar las defensas que resisten quedan 4. 
+
+Se pusieron a prueba 5 defensas con 24.431 ataques cada una: 2 cumplen, 2 cumplen a medias, 1 fue escrita para otra cosa. 2 tienen un arreglo propuesto que pasó los mismos ataques.
+
+En total se revisaron 6 funciones del proyecto: 4 resisten en los lugares donde se usan y 1 está rota en alguno. 1 función no fue escrita como defensa. Las 4 alarmas que dejaron de salir se revisaron una por una: la función por la que pasa cada una resiste en el lugar donde se escribe.
 
 ## Qué tan buenas son las defensas
 
@@ -12,7 +16,7 @@ El analizador levantó 8 alarmas; tras aplicar las defensas que resisten quedan 
 |---|---|---|---|---|---|
 | esc (primer parámetro) | escrita para escapar HTML | cumple | — | — | no se intentó |
 | limpiar (primer parámetro) | escrita para escapar HTML | cumple a medias | `"><svg onload=alert(1)>` | `"svg onload=alert(1)` | sí |
-| Texto::atributo (primer parámetro) | escrita para escapar HTML | cumple a medias | `'><svg onload=alert(1)>` | `'&gt;&lt;svg onload=alert(1)&gt;` | no se intentó |
+| Texto::atributo (primer parámetro) | escrita para escapar HTML | cumple a medias | `'><svg onload=alert(1)>` | `'&gt;&lt;svg onload=alert(1)&gt;` | sí |
 | Texto::nombreArchivo (primer parámetro) | escrita para nombres de archivo o rutas | otro propósito | — | — | no se intentó |
 | etiqueta (segundo parámetro) | escrita para escapar HTML | cumple | — | — | no se intentó |
 
@@ -42,7 +46,7 @@ En lugares donde el proyecto no la usa hoy también se rompería: atributo con c
 function limpiar($valor)
 {
     $valor = trim($valor);
-    return htmlspecialchars($valor, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+    return htmlspecialchars($valor, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 }
 ```
 
@@ -66,6 +70,31 @@ function limpiar($valor)
 - Se veía `3`, se verá `<3`
 
 21 entradas legítimas se escriben distinto pero se ven igual.
+
+## Arreglos para reforzar otras defensas
+
+No está comprobado que estas funciones se rompan donde el proyecto las usa hoy, pero no cumplen del todo aquello para lo que fueron escritas. Cada arreglo pasó los mismos ataques que la función original.
+
+### Texto::atributo (escrita para escapar HTML) (Texto.php:7-14)
+
+Se rompe en este lugar: atributo con comillas simples. Con `'><svg onload=alert(1)>` devuelve `'&gt;&lt;svg onload=alert(1)&gt;`.
+
+**Arreglo propuesto:**
+
+```php
+public static function atributo($valor)
+{
+    return str_replace(
+        array('&', '"', "'", '<', '>'),
+        array('&amp;', '&quot;', '&#039;', '&lt;', '&gt;'),
+        self::recortar($valor)
+    );
+}
+```
+
+*Aceptado en ronda 1.*
+
+11 entradas legítimas se escriben distinto pero se ven igual.
 
 ## Defensas que resisten
 

@@ -23,7 +23,10 @@ type FixInput struct {
 	Usage    string
 	// Place is a short note about where the result is used, for example the
 	// file and line or the kind of context it lands in. It may be empty.
-	Place    string
+	Place string
+	// Places are the HTML of every place where the fix has to hold, with ...
+	// where the result goes. It may be empty.
+	Places   []string
 	Previous string
 	Failure  string
 }
@@ -59,8 +62,19 @@ func fixPrompt(in FixInput) string {
 	var b strings.Builder
 	b.WriteString("Do not use any tools and do not look at any files: everything you need is below.\n\n")
 	fmt.Fprintf(&b, "This PHP function is meant to make untrusted input harmless before it is written out:\n\n%s\n\n", in.Source)
-	fmt.Fprintf(&b, "%s\n\n%s\n\n", usedIn, in.Usage)
-	b.WriteString("Testing by execution showed that in this exact place the function does NOT make every input harmless.\n\n")
+	if strings.TrimSpace(in.Usage) != "" {
+		fmt.Fprintf(&b, "%s\n\n%s\n\n", usedIn, in.Usage)
+		b.WriteString("Testing by execution showed that in this exact place the function does NOT make every input harmless.\n\n")
+	} else {
+		fmt.Fprintf(&b, "Testing by execution showed that the function does NOT make every input harmless in this place of a page: %s.\n\n", strings.TrimSpace(in.Place))
+	}
+	if len(in.Places) > 0 {
+		b.WriteString("The corrected version will be tested in each of these places, where ... is its result:\n\n")
+		for _, p := range in.Places {
+			fmt.Fprintf(&b, "    %s\n", p)
+		}
+		b.WriteString("\n")
+	}
 
 	if strings.TrimSpace(in.Previous) != "" {
 		fmt.Fprintf(&b, "Your previous corrected version was:\n\n```php\n%s\n```\n\n", strings.TrimSpace(in.Previous))
@@ -75,7 +89,7 @@ func fixPrompt(in FixInput) string {
 		b.WriteString("\n\n")
 	}
 
-	b.WriteString("Write a corrected version of the function: same function name and same parameter list, PHP 8.2, standard library only, no network and no files. Every input must be harmless in this exact place, and the function must still behave the same for legitimate inputs.\n\n")
+	b.WriteString("Write a corrected version of the function: same function name and same parameter list, PHP 8.2, standard library only, no network and no files. Every input must be harmless in every place named above, and the function must still behave the same for legitimate inputs.\n\n")
 	b.WriteString("Answer with ONLY the corrected function in one ```php code block and nothing else.")
 	return b.String()
 }

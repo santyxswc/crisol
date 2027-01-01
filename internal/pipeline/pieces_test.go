@@ -327,6 +327,23 @@ func TestRepairStaticMethod(t *testing.T) {
 	}
 }
 
+// TestApplyFixVisibility: whatever the model writes before the word function,
+// the test can call the method, and it is static only when the original is.
+func TestApplyFixVisibility(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ original, fix, want string }{
+		{"protected function esc($v) { }", "protected function esc($v) { f(); }", "public function esc($v) { f(); }"},
+		{"private static function esc($v) { }", "/** esc($v) */\nprivate static function esc($v) { }", "/** esc($v) */\npublic static function esc($v) { }"},
+		{"function esc($v) { }", "function esc($v) { }", "public function esc($v) { }"},
+		{"static function esc($v) { }", "function esc($v) { }", "public static function esc($v) { }"},
+	} {
+		s := subject{name: "Helper::esc", class: "Helper", wrapped: true, originalSrc: tt.original}
+		if got := s.applyFix(tt.fix); !strings.Contains(got, "\n"+tt.want+"\n") || strings.Contains(got, "static "+tt.want) {
+			t.Errorf("the fix %q runs as\n%s\nwant %q", tt.fix, got, tt.want)
+		}
+	}
+}
+
 // TestDeclaredName: the name in a declaration has no class and no namespace.
 func TestDeclaredName(t *testing.T) {
 	t.Parallel()

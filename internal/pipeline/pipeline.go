@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -301,10 +302,19 @@ type subject struct {
 }
 
 // applyFix returns the code to run for a fixed function. The fix of a method
-// takes the place of the original in its class, next to the added methods.
+// takes the place of the original in its class, next to the added methods: public
+// so that the test can call it, and static only when the original is.
 func (s subject) applyFix(fixed string) string {
 	if !s.wrapped {
 		return fixed
+	}
+	words := "public "
+	if isStaticMethod(s.originalSrc) {
+		words += "static "
+	}
+	decl := regexp.MustCompile(`(?i)(?:\b(?:public|protected|private|static|final)\s+)*\bfunction\s+(&?\s*` + regexp.QuoteMeta(s.declaredName()) + `\s*\()`)
+	if at := decl.FindStringSubmatchIndex(fixed); at != nil {
+		fixed = fixed[:at[0]] + words + "function " + fixed[at[2]:]
 	}
 	code := insertMethod(wrapMethodInClass(s.class, "", ""), strings.TrimSpace(fixed))
 	for _, method := range s.methods {
@@ -443,12 +453,19 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 	}
 	if cfg.Repair && cfg.Model != nil && status == "broken" && len(places) > 0 {
 		outcome.Fix = attemptRepair(ctx, cfg, cand, subj, depIdx, desc, places, result.Outputs)
-	} else if cfg.Repair && cfg.Model != nil && status == StatusUnplaced {
+	} else if cfg.Repair && cfg.Model != nil {
 		// The battery ran and the purpose places have a verdict, so a
 		// function that fails its purpose can be repaired even when its
-		// place of use is unknown. It still gets no rule.
+		// place of use is unknown, or when it holds where it is used today.
+		// The fix earns no rule.
 		if pr := Purpose(outcome); pr.Purpose == "fails" || pr.Purpose == "partial" {
-			outcome.Fix = attemptRepair(ctx, cfg, cand, subj, depIdx, desc, purposePlaces(desc.Class, ownQuotes), result.Outputs)
+			wanted := slices.Clone(places)
+			for _, p := range purposePlaces(desc.Class, ownQuotes) {
+				if !slices.Contains(wanted, p) {
+					wanted = append(wanted, p)
+				}
+			}
+			outcome.Fix = attemptRepair(ctx, cfg, cand, subj, depIdx, desc, wanted, result.Outputs)
 		}
 	}
 	return outcome
@@ -1088,6 +1105,7 @@ func attemptRepair(
 			Source:   subj.originalSrc,
 			Usage:    firstXSSUsage(cand),
 			Place:    fmt.Sprintf("%s (broken by: %q -> %q)", targetPlace, breakInput, breakOutput),
+			Places:   placeExamples(requiredPlaces(places, originalOutputs)),
 			Previous: previousSource,
 			Failure:  failure,
 		}
@@ -1118,8 +1136,8 @@ func attemptRepair(
 			previousSource, failure = fixedSource, tooManyErrors(fixResult.Outputs)
 			continue
 		}
-		if !allRequiredPlacesResist(places, fixResult.Outputs) {
-			previousSource = fixedSource
+		if p, in, out := findBrokenPlace(requiredPlaces(places, fixResult.Outputs), fixResult.Outputs); p != "" {
+			previousSource, failure = fixedSource, fmt.Sprintf("In %s the input %q gives %q, which breaks out of that place", p, in, out)
 			continue
 		}
 		fix, err := testBenign(ctx, cfg, depIdx, desc, subj, fixed, places)
@@ -1130,6 +1148,9 @@ func attemptRepair(
 		fix.Round = round
 		fix.Source = fixedSource
 		return fix
+	}
+	if cfg.Log != nil {
+		fmt.Fprintf(cfg.Log, "%s: no fix passed the tests: %s\n", cand.Function, failure)
 	}
 	return &Fix{
 		Source:   previousSource,
@@ -1151,21 +1172,31 @@ func findBrokenPlace(places []place.Place, outputs []bench.Output) (place.Place,
 	return "", "", ""
 }
 
-// allRequiredPlacesResist checks that the function resists in all required HTML
-// places. One that writes the quotes of a JavaScript value cannot, and is only
-// asked to resist where it is used.
-func allRequiredPlacesResist(places []place.Place, outputs []bench.Output) bool {
-	requiredPlaces := map[string]bool{"html-body": true, "attr-double": true, "attr-single": true}
+// requiredPlaces returns where a fix has to resist: the places of use and the
+// three basic ones of a page. A function that writes the quotes of a JavaScript
+// value cannot resist in those, and is only asked to where it is used.
+func requiredPlaces(places []place.Place, outputs []bench.Output) []place.Place {
+	required := slices.Clone(places)
 	if writesValue(outputs) {
-		requiredPlaces = nil
+		return required
 	}
-	verdicts := checkPlaces(places, outputs, 0)
-	for _, v := range verdicts {
-		if (v.Used || requiredPlaces[v.Place]) && !v.Resists {
-			return false
+	for _, p := range []place.Place{place.HTMLBody, place.AttrDouble, place.AttrSingle} {
+		if !slices.Contains(required, p) {
+			required = append(required, p)
 		}
 	}
-	return true
+	return required
+}
+
+// placeExamples returns the HTML of each place, with ... where the result goes.
+func placeExamples(places []place.Place) []string {
+	var examples []string
+	for _, p := range places {
+		if before, after := p.Template(); before != "" {
+			examples = append(examples, before+"..."+strings.TrimSuffix(after, `<p id="after">t</p>`))
+		}
+	}
+	return examples
 }
 
 // runBenign returns the outputs of the subject on the normal texts, or the

@@ -247,6 +247,12 @@ la rompió, y devuelve la función corregida. El arreglo pasa por el mismo
 banco y el mismo oráculo. Si falla, el modelo recibe la entrada con la que
 falló y lo intenta otra vez, un número fijo de rondas.
 
+También se pide un arreglo para la defensa que no se rompe donde se usa hoy pero
+no cumple del todo aquello para lo que fue escrita: quien la use mañana en un
+atributo entre comillas simples confiará en ella. El arreglo tiene que resistir
+en los lugares de uso y en los tres básicos de una página: el cuerpo y los
+atributos entre comillas dobles y simples.
+
 Un arreglo que resiste puede cambiar lo que ven los usuarios. Crisol
 compara la función original y la corregida sobre 220 textos normales
 (nombres, direcciones, precios, frases con tildes y signos) y lista los

@@ -52,6 +52,47 @@ var ClassSpanish = map[string]string{
 	"insufficient":  "información insuficiente",
 }
 
+// tested says in a paragraph how the tested defences did against what they were
+// written for, or nothing when none was tested.
+func tested(s pipeline.Summary) string {
+	if s.DefensasProbadas == 0 {
+		return ""
+	}
+	attacks := strconv.Itoa(s.AtaquesPorDefensa)
+	if s.AtaquesPorDefensa >= 1000 {
+		attacks = fmt.Sprintf("%d.%03d", s.AtaquesPorDefensa/1000, s.AtaquesPorDefensa%1000)
+	}
+	line := fmt.Sprintf("\n\nSe pusieron a prueba %d defensas con %s ataques cada una: ", s.DefensasProbadas, attacks)
+	if s.DefensasProbadas == 1 {
+		line = fmt.Sprintf("\n\nSe puso a prueba 1 defensa con %s ataques: ", attacks)
+	}
+	var parts []string
+	for _, part := range []struct {
+		n         int
+		one, many string
+	}{
+		{s.Cumplen, "cumple", "cumplen"},
+		{s.Parciales, "cumple a medias", "cumplen a medias"},
+		{s.Fallan, "no cumple", "no cumplen"},
+		{s.MalUsadas, "se usa donde no sirve", "se usan donde no sirven"},
+		{s.OtroProposito, "fue escrita para otra cosa", "fueron escritas para otra cosa"},
+		{s.Dudosas, "tiene un propósito dudoso", "tienen un propósito dudoso"},
+	} {
+		if part.n == 1 {
+			parts = append(parts, "1 "+part.one)
+		} else if part.n > 1 {
+			parts = append(parts, fmt.Sprintf("%d %s", part.n, part.many))
+		}
+	}
+	line += strings.Join(parts, ", ") + "."
+	if s.Reparadas == 1 {
+		line += " 1 tiene un arreglo propuesto que pasó los mismos ataques."
+	} else if s.Reparadas > 1 {
+		line += fmt.Sprintf(" %d tienen un arreglo propuesto que pasó los mismos ataques.", s.Reparadas)
+	}
+	return line + "\n\n"
+}
+
 // Markdown generates a one-page Spanish report for the application owner.
 func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 	var buf bytes.Buffer
@@ -61,7 +102,7 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 	buf.WriteString(fmt.Sprintf("Generado: %s\n\n", when.Format("2006-01-02 15:04:05")))
 
 	// Counts for summary
-	var resistCount, brokenCount, fixAcceptedCount, notRunCount int
+	var resistCount, brokenCount, notRunCount int
 	var brokenOutcomes, resistOutcomes, notRunOutcomes, untoldOutcomes, notDefenceOutcomes, unplacedOutcomes []pipeline.Outcome
 	var stateOutcomes, auditedOutcomes []pipeline.Outcome
 	unplacedCount := 0
@@ -83,9 +124,6 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 				resistCount++
 			case "broken":
 				brokenCount++
-				if o.Fix != nil && o.Fix.Accepted {
-					fixAcceptedCount++
-				}
 			case pipeline.StatusUnplaced:
 				unplacedCount++
 			case "not-a-defence", "insufficient", "not-run", pipeline.StatusWritesMarkup:
@@ -106,9 +144,6 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 		case "broken":
 			brokenCount++
 			brokenOutcomes = append(brokenOutcomes, o)
-			if o.Fix != nil && o.Fix.Accepted {
-				fixAcceptedCount++
-			}
 		case pipeline.StatusUnplaced:
 			unplacedCount++
 			unplacedOutcomes = append(unplacedOutcomes, o)
@@ -130,6 +165,8 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 	buf.WriteString("## Resumen\n\n")
 	buf.WriteString(fmt.Sprintf("El analizador levantó %d alarmas; tras aplicar las defensas que resisten quedan %d. ", res.Before, res.After))
 
+	buf.WriteString(tested(pipeline.Summarize(res)))
+
 	resistStr := "resisten"
 	if resistCount == 1 {
 		resistStr = "resiste"
@@ -138,12 +175,8 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 	if brokenCount == 1 {
 		brokenStr = "está rota"
 	}
-	fixStr := "tienen un arreglo propuesto"
-	if fixAcceptedCount == 1 {
-		fixStr = "tiene un arreglo propuesto"
-	}
-	buf.WriteString(fmt.Sprintf("Se probaron %d funciones del proyecto: %d %s, %d %s y %d %s que pasó las mismas pruebas de ataque. ",
-		len(res.Outcomes), resistCount, resistStr, brokenCount, brokenStr, fixAcceptedCount, fixStr))
+	buf.WriteString(fmt.Sprintf("En total se revisaron %d funciones del proyecto: %d %s en los lugares donde se usan y %d %s en alguno. ",
+		len(res.Outcomes), resistCount, resistStr, brokenCount, brokenStr))
 	if len(untoldOutcomes) > 0 {
 		buf.WriteString(fmt.Sprintf("Además, %d funciones se probaron sin modelo (no se sabe si son defensas). ", len(untoldOutcomes)))
 	}
@@ -189,6 +222,8 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 			buf.WriteString(formatBrokenDefence(o))
 		}
 	}
+
+	buf.WriteString(hardeningSection(res))
 
 	// Defensas que resisten
 	if len(resistOutcomes) > 0 {
@@ -528,51 +563,10 @@ func formatBrokenDefence(o pipeline.Outcome) string {
 		buf.WriteString("\n")
 	}
 
-	// Proposed fix
 	if o.Fix != nil && o.Fix.Accepted {
-		buf.WriteString("**Arreglo propuesto:**\n\n")
-		buf.WriteString("```php\n")
-		buf.WriteString(strings.TrimSpace(o.Fix.Source))
-		buf.WriteString("\n```\n\n")
-		buf.WriteString(fmt.Sprintf("*Aceptado en ronda %d.*\n\n", o.Fix.Round))
-
-		// Count visible and invisible changes
-		visibleChanges := make([]pipeline.Change, 0)
-		invisibleCount := 0
-		for _, ch := range o.Fix.Changes {
-			if ch.Visible {
-				visibleChanges = append(visibleChanges, ch)
-			} else {
-				invisibleCount++
-			}
-		}
-
-		if len(visibleChanges) > 0 {
-			buf.WriteString("**Entradas legítimas cuyo resultado se ve diferente con el arreglo:**\n\n")
-			maxShow := 15
-			for i, ch := range visibleChanges {
-				if i >= maxShow {
-					break
-				}
-				buf.WriteString(fmt.Sprintf("- Se veía `%s`, se verá `%s`\n",
-					escapeBackticks(html.UnescapeString(ch.Before)),
-					escapeBackticks(html.UnescapeString(ch.After))))
-			}
-			if len(visibleChanges) > maxShow {
-				buf.WriteString(fmt.Sprintf("\n... y %d más.\n", len(visibleChanges)-maxShow))
-			}
-			buf.WriteString("\n")
-		}
-
-		if invisibleCount > 0 {
-			buf.WriteString(fmt.Sprintf("%d entradas legítimas se escriben distinto pero se ven igual.\n\n", invisibleCount))
-		}
-
-		if len(visibleChanges) == 0 && invisibleCount == 0 {
-			buf.WriteString("Ninguna de las entradas legítimas probadas cambia su resultado con el arreglo.\n\n")
-		}
+		buf.WriteString(formatFix(o.Fix))
 	} else if o.Fix != nil {
-		buf.WriteString(fmt.Sprintf("*Se intentó arreglar (ronda %d) pero no se logró: %s*\n\n", o.Fix.Round, o.Fix.Failure))
+		buf.WriteString(fmt.Sprintf("*Se intentó arreglar %d veces y ningún arreglo pasó las pruebas.*\n\n", o.Fix.Round))
 	} else if pipeline.WrongUse(o) {
 		buf.WriteString("**Qué hacer:** lo que hay que cambiar es el uso y no la función. En cada lugar donde se rompe:\n\n")
 		for _, p := range o.Places {
@@ -586,6 +580,77 @@ func formatBrokenDefence(o pipeline.Outcome) string {
 	}
 
 	return buf.String()
+}
+
+// formatFix writes a fix that passed the tests and what it changes for the
+// normal texts.
+func formatFix(fix *pipeline.Fix) string {
+	var buf strings.Builder
+	buf.WriteString("**Arreglo propuesto:**\n\n")
+	buf.WriteString("```php\n")
+	buf.WriteString(strings.TrimSpace(fix.Source))
+	buf.WriteString("\n```\n\n")
+	buf.WriteString(fmt.Sprintf("*Aceptado en ronda %d.*\n\n", fix.Round))
+
+	// Count visible and invisible changes
+	visibleChanges := make([]pipeline.Change, 0)
+	invisibleCount := 0
+	for _, ch := range fix.Changes {
+		if ch.Visible {
+			visibleChanges = append(visibleChanges, ch)
+		} else {
+			invisibleCount++
+		}
+	}
+
+	if len(visibleChanges) > 0 {
+		buf.WriteString("**Entradas legítimas cuyo resultado se ve diferente con el arreglo:**\n\n")
+		maxShow := 15
+		for i, ch := range visibleChanges {
+			if i >= maxShow {
+				break
+			}
+			buf.WriteString(fmt.Sprintf("- Se veía `%s`, se verá `%s`\n",
+				escapeBackticks(html.UnescapeString(ch.Before)),
+				escapeBackticks(html.UnescapeString(ch.After))))
+		}
+		if len(visibleChanges) > maxShow {
+			buf.WriteString(fmt.Sprintf("\n... y %d más.\n", len(visibleChanges)-maxShow))
+		}
+		buf.WriteString("\n")
+	}
+
+	if invisibleCount > 0 {
+		buf.WriteString(fmt.Sprintf("%d entradas legítimas se escriben distinto pero se ven igual.\n\n", invisibleCount))
+	}
+
+	if len(visibleChanges) == 0 && invisibleCount == 0 {
+		buf.WriteString("Ninguna de las entradas legítimas probadas cambia su resultado con el arreglo.\n\n")
+	}
+	return buf.String()
+}
+
+// hardeningSection lists the fixes of the functions that do not break where
+// they are used, or whose use could not be placed, but that do not hold all
+// that they were written for.
+func hardeningSection(res pipeline.Result) string {
+	var b strings.Builder
+	for _, o := range res.Outcomes {
+		if o.Status == "broken" || o.Fix == nil || !o.Fix.Accepted {
+			continue
+		}
+		fmt.Fprintf(&b, "### %s (%s) (%s:%d-%d)\n\n", o.Function, classSpanish(o.Description.Class), o.Path, o.StartLine, o.EndLine)
+		if v := pipeline.Purpose(o).Verdict; v.BrokenBy != "" {
+			fmt.Fprintf(&b, "Se rompe en este lugar: %s. Con `%s` devuelve `%s`.\n\n", placeLabel(v.Place), escapeBackticks(v.BrokenBy), escapeBackticks(v.Output))
+		}
+		b.WriteString(formatFix(o.Fix))
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "## Arreglos para reforzar otras defensas\n\n" +
+		"No está comprobado que estas funciones se rompan donde el proyecto las usa hoy, pero no cumplen del todo aquello para lo que fueron escritas. " +
+		"Cada arreglo pasó los mismos ataques que la función original.\n\n" + b.String()
 }
 
 // paramLabel returns a human-readable Spanish label for a parameter index.

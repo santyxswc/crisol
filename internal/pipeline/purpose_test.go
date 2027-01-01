@@ -57,9 +57,20 @@ func TestPurpose_HtmlEscaper(t *testing.T) {
 			places: []facts.PlaceVerdict{
 				placeVerdict("html-body", false, 23543, "<script>", "<script>"),
 				placeVerdict("attr-double", true, 23543, "", ""),
-				placeVerdict("attr-single", true, 23543, "", ""),
+				placeVerdict("attr-single", false, 23543, "'", "'"),
 			},
 			wantPurpose: "fails",
+			wantVerdict: placeVerdict("html-body", false, 23543, "<script>", "<script>"),
+			hasVerdict:  true,
+		},
+		{
+			name: "only html-body broken, it escapes quotes -> partial",
+			places: []facts.PlaceVerdict{
+				placeVerdict("html-body", false, 23543, "<script>", "<script>"),
+				placeVerdict("attr-double", true, 23543, "", ""),
+				placeVerdict("attr-single", true, 23543, "", ""),
+			},
+			wantPurpose: "partial",
 			wantVerdict: placeVerdict("html-body", false, 23543, "<script>", "<script>"),
 			hasVerdict:  true,
 		},
@@ -349,7 +360,7 @@ func TestSummarize_Invariants(t *testing.T) {
 				{Status: "broken", Description: propose.Description{Class: "html-escaper"}, Places: []facts.PlaceVerdict{
 					placeVerdict("html-body", false, 100, "<script>", "<script>"),
 					placeVerdict("attr-double", true, 100, "", ""),
-					placeVerdict("attr-single", true, 100, "", ""),
+					placeVerdict("attr-single", false, 100, "'", "'"),
 				}},
 				// unplaced + html-escaper (partial)
 				{Status: StatusUnplaced, Description: propose.Description{Class: "html-escaper"}, Places: []facts.PlaceVerdict{
@@ -648,6 +659,45 @@ func TestRepair_UnplacedFailingPurpose(t *testing.T) {
 	}
 	if !hasUnknown {
 		t.Error("the outcome should show the use in an unknown place")
+	}
+}
+
+// secondTryModel answers the first repair prompt with a fix that fails and the
+// next ones with a good one, and keeps the prompts.
+type secondTryModel struct {
+	fakeModel
+	prompts []string
+}
+
+// Chat implements llm.Chatter.
+func (m *secondTryModel) Chat(ctx context.Context, msgs []llm.Message) (string, error) {
+	if prompt := msgs[0].Content; strings.Contains(prompt, "Write a corrected version") {
+		m.prompts = append(m.prompts, prompt)
+		flags := "ENT_COMPAT"
+		if len(m.prompts) > 1 {
+			flags = "ENT_QUOTES"
+		}
+		return "```php\nfunction clean_input($x) {\n    return htmlspecialchars($x, " + flags + ");\n}\n```", nil
+	}
+	return m.fakeModel.Chat(ctx, msgs)
+}
+
+// TestRepair_TellsTheFailingInput: after a fix that fails, the model gets the
+// place, the input that broke it and what it returned.
+func TestRepair_TellsTheFailingInput(t *testing.T) {
+	t.Parallel()
+	model := &secondTryModel{fakeModel: fakeModel{
+		describeResp: propose.Description{Class: "html-escaper", Call: "clean_input($x)", Reason: "escapes HTML"},
+	}}
+	o := runUnplacedRepair(t, &quotesRunner{}, model, true)
+	if o.Fix == nil || !o.Fix.Accepted || o.Fix.Round != 2 || len(model.prompts) != 2 {
+		t.Fatalf("fix = %+v after %d prompts, want it accepted in the second", o.Fix, len(model.prompts))
+	}
+	if !strings.Contains(model.prompts[0], "value='...'") || strings.Contains(model.prompts[0], "this statement") {
+		t.Errorf("the first prompt does not show the places:\n%s", model.prompts[0])
+	}
+	if p := model.prompts[1]; !strings.Contains(p, "ENT_COMPAT") || !strings.Contains(p, "It was tested by execution and failed. In attr-double the input \"") {
+		t.Errorf("the second prompt does not say what failed:\n%s", p)
 	}
 }
 

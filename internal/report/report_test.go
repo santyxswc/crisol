@@ -88,7 +88,7 @@ func TestMarkdown_Deterministic(t *testing.T) {
 	checks := []string{
 		"# Informe de defensas — mi-proyecto",
 		"El analizador levantó 10 alarmas; tras aplicar las defensas que resisten quedan 3.",
-		"Se probaron 3 funciones del proyecto: 1 resiste, 1 está rota y 1 tiene un arreglo propuesto",
+		"En total se revisaron 3 funciones del proyecto: 1 resiste en los lugares donde se usan y 1 está rota en alguno.",
 		"1 función no se pudo probar",
 		"## Defensas rotas",
 		"clean_input",
@@ -491,8 +491,8 @@ func TestMarkdown_DefenceQuality(t *testing.T) {
 	res := pipeline.Result{Outcomes: []pipeline.Outcome{
 		htmlOutcome("resists", true, true, true, nil),
 		htmlOutcome(pipeline.StatusUnplaced, true, true, false, nil),
-		htmlOutcome("broken", false, true, true, &pipeline.Fix{Accepted: true, Round: 1}),
-		htmlOutcome("broken", false, true, true, &pipeline.Fix{Accepted: false, Round: 2}),
+		htmlOutcome("broken", false, true, false, &pipeline.Fix{Accepted: true, Round: 1}),
+		htmlOutcome("broken", false, true, false, &pipeline.Fix{Accepted: false, Round: 2}),
 		{Function: "limpia", Status: "not-run", Description: propose.Description{Class: "html-escaper"}},
 	}}
 	out := string(Markdown(res, "p", time.Time{}))
@@ -597,5 +597,36 @@ func TestObjectMethodWithoutRule(t *testing.T) {
 	o.ObjectMethod = false
 	if md := string(Markdown(pipeline.Result{Outcomes: []pipeline.Outcome{o}}, "app", time.Now())); strings.Contains(md, want) {
 		t.Errorf("the report says %q of a function", want)
+	}
+}
+
+// TestHardeningSection: a fix for a function that does not break where it is
+// used is shown with its reason, and the summary counts it.
+func TestHardeningSection(t *testing.T) {
+	holds := func(p string, resists bool) facts.PlaceVerdict {
+		v := facts.PlaceVerdict{Place: p, Used: p == "html-body", Resists: resists, Inputs: 24431}
+		if !resists {
+			v.Broken, v.BrokenBy, v.Output = 9, "' onx='1", "' onx='1"
+		}
+		return v
+	}
+	o := pipeline.Outcome{
+		Function: "esc", Path: "lib.php", StartLine: 1, EndLine: 3, Status: "resists",
+		Description: propose.Description{Class: "html-escaper", Call: "esc($x)"},
+		Places:      []facts.PlaceVerdict{holds("html-body", true), holds("attr-double", true), holds("attr-single", false)},
+		Fix:         &pipeline.Fix{Accepted: true, Round: 1, Source: "function esc($x) { return htmlspecialchars($x, ENT_QUOTES); }"},
+	}
+	out := string(Markdown(pipeline.Result{Outcomes: []pipeline.Outcome{o}}, "p", time.Unix(0, 0)))
+	for _, want := range []string{
+		"Se puso a prueba 1 defensa con 24.431 ataques: 1 cumple a medias. 1 tiene un arreglo propuesto que pasó los mismos ataques.",
+		"## Arreglos para reforzar otras defensas", "Con `' onx='1` devuelve", "htmlspecialchars($x, ENT_QUOTES)", "*Aceptado en ronda 1.*",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report lacks %q:\n%s", want, out)
+		}
+	}
+	o.Fix.Accepted = false
+	if out := string(Markdown(pipeline.Result{Outcomes: []pipeline.Outcome{o}}, "p", time.Unix(0, 0))); strings.Contains(out, "## Arreglos para reforzar") {
+		t.Error("a fix that failed is shown as good")
 	}
 }

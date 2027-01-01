@@ -355,6 +355,21 @@ func TestEncodingCheckIsNotAnEscaper(t *testing.T) {
 	}
 }
 
+// TestBracketsAreNotMarkup checks that what only touches the marks of Markdown or
+// of a forum is not called a failed escaper, while addslashes still is.
+func TestBracketsAreNotMarkup(t *testing.T) {
+	t.Parallel()
+	inputs := []string{"<b>[x]</b>", `<i a="1">`}
+	for _, out := range [][]string{{`<b>\[x\]</b>`, `<i a="1">`}, {"<b>x</b>", `<i a="1">`}} {
+		if !onlyBlanks(inputs, []bench.Output{{Value: out[0]}, {Value: out[1]}}) {
+			t.Errorf("%q is taken for an escaper", out)
+		}
+	}
+	if onlyBlanks(inputs, []bench.Output{{Value: inputs[0]}, {Value: `<i a=\"1\">`}}) {
+		t.Error("addslashes is taken for a function that does nothing")
+	}
+}
+
 // TestShowing checks that the attack that a reader understands goes before the
 // ones that only change the structure of the page or stop a script.
 func TestShowing(t *testing.T) {
