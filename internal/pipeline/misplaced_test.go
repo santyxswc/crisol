@@ -12,6 +12,9 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/santyxswc/crisol/internal/bench"
+	"github.com/santyxswc/crisol/internal/propose"
 )
 
 // TestMisplaced checks that the points that write the result of a defence in a
@@ -80,5 +83,28 @@ func TestMisplaced(t *testing.T) {
 	// What does nothing for a page is no defence to misplace.
 	if got := MisplacedRows(run(nil, func(s string) string { return s })); len(got) != 0 {
 		t.Errorf("not a defence: %+v", got)
+	}
+}
+
+// TestMisplacedMethod checks that the calls to a tested method are followed on
+// any object while only one class of the project has a method of that name.
+func TestMisplacedMethod(t *testing.T) {
+	t.Parallel()
+	lib := "class Helper {\n    public function sanitize($x) {\n        return other($x);\n    }\n}"
+	run := func(other string) []MisplacedRow {
+		cfg := Config{
+			Runner: &fakeRunner{fake: &bench.Fake{Func: html.EscapeString}},
+			Model: &fakeModel{describeResp: propose.Description{
+				Class: "html-escaper", Call: "Helper::sanitize($x)", Reason: "escapes"}},
+		}
+		res, _ := runObjectMethod(t, cfg, lib+"\n"+other)
+		return MisplacedRows(res)
+	}
+	view := "function view($t, $a) { ?>\n<a onclick=\"f('<?= $t->helper->sanitize($a) ?>')\">x</a>\n<?php }"
+	if got := run(view); len(got) != 1 || got[0].Place != "handler-single" || got[0].Function != "Helper::sanitize" {
+		t.Errorf("only one class has the method: %+v", got)
+	}
+	if got := run(view + "\nclass Other { function sanitize($x) { return $x; } }"); len(got) != 0 {
+		t.Errorf("two classes have the method: %+v", got)
 	}
 }

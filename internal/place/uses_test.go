@@ -53,6 +53,14 @@ if ($m) print esc($m);
 	if want := []string{"1 attr-single", "4 attr-double"}; !slices.Equal(got, want) {
 		t.Errorf("uses in a fragment: %q, want %q", got, want)
 	}
+	// A method of an object, whatever the object is called.
+	got = nil
+	for _, u := range Uses([]byte(`<!doctype html><html><body><?= $this->text->e($a) ?><p title="<?= $t->E($b) ?>"><?= $t->e('x') ?><?= $t->e($c)->d() ?><?= $t->ee($c) ?><?= e($c) ?>`), []string{"->e"}, Options{}) {
+		got = append(got, string(u.Place))
+	}
+	if want := []string{"html-body", "attr-double"}; !slices.Equal(got, want) {
+		t.Errorf("uses of a method: %q, want %q", got, want)
+	}
 	if got := Uses([]byte(`<b <?= esc($a) ?>`), []string{"esc"}, Options{}); len(got) != 0 {
 		t.Errorf("uses in a tag: %v", got)
 	}

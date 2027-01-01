@@ -236,7 +236,9 @@ uno de esos lugares, con el ataque que pasa y qué escribir ahí.
 Son puntos para revisar. Está comprobado que la función se rompe en ese lugar;
 no se sabe si un visitante controla el dato que llega. No se cuentan las
 funciones que el proyecto declara más de una vez, porque no se sabe a cuál se
-llama, ni los puntos cuyo lugar es desconocido.
+llama, ni los puntos cuyo lugar es desconocido. Las llamadas a un método desde
+un objeto, como `$this->text->e($x)`, se siguen cuando una sola clase del
+proyecto tiene un método con ese nombre.
 
 ### El arreglo
 

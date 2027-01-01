@@ -26,6 +26,9 @@ var anyOutput = regexp.MustCompile(`(?i)\b(?:echo|print)\b`)
 // result of one of the functions as it comes, in a place that is known. Only
 // direct calls count, and only those that are given something that may change:
 // what f('text') writes is always the same.
+//
+// A function written `->name` stands for a method with that name of any
+// object, for whoever knows that only one class has it.
 func Uses(src []byte, functions []string, opts Options) []Use {
 	text := string(src)
 	functions = slices.DeleteFunc(slices.Clone(functions), func(f string) bool {
@@ -70,13 +73,28 @@ func Uses(src []byte, functions []string, opts Options) []Use {
 	return uses
 }
 
+// objectCall matches a call to a method of an object that is in a variable, or
+// in a property of one, up to its parenthesis.
+var objectCall = regexp.MustCompile(`^\$\w+(?:\??->\w+)*\??(->\w+)\s*\(`)
+
+// onObject reports whether the code is a call to the method, written `->name`,
+// on an object, and nothing else.
+func (o *output) onObject(code, method string) bool {
+	m := objectCall.FindStringSubmatch(code)
+	if m == nil || !strings.EqualFold(m[1], method) {
+		return false
+	}
+	open := len(m[0]) - 1
+	return strings.Contains(code[open:], "$") && closing(code[open:]) == len(code)-open-1
+}
+
 // ownCall matches a call to a method of the class that the code is in.
 var ownCall = regexp.MustCompile(`(?i)\$this->|\b(?:self|static)::`)
 
 // bareName returns the name of a function or method without its namespace or
 // class.
 func bareName(name string) string {
-	return name[strings.LastIndexAny(name, `\:`)+1:]
+	return name[strings.LastIndexAny(name, `\:>`)+1:]
 }
 
 // containsFold reports whether text contains s without regard to case.
@@ -113,7 +131,7 @@ func (o *output) calls(text, function string) bool {
 		if ownCall.MatchString(code) {
 			class = className(text[:o.start]) // it reads all the text before
 		}
-		if isCallTo(code, class, []string{function}) {
+		if isCallTo(code, class, []string{function}) || o.onObject(code, function) {
 			return true
 		}
 	}
