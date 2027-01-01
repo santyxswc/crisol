@@ -135,6 +135,11 @@ ul { margin: .3rem 0; padding-left: 1.4rem; }
 {{if .Elsewhere}}
 <p>En lugares donde el proyecto no la usa hoy también se rompería: {{range $i, $e := .Elsewhere}}{{if $i}}, {{end}}{{$e}}{{end}}.</p>
 {{end}}
+{{if .Advice}}
+<p class="fix-label">Lo que hay que cambiar es el uso y no la función:</p>
+<ul>{{range .Advice}}<li>{{.}}</li>
+{{end}}</ul>
+{{end}}
 {{if .Fix}}
 <p class="fix-label">Arreglo comprobado:</p>
 <pre>{{.Fix.Source}}</pre>

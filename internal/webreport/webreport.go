@@ -60,6 +60,7 @@ type brokenCard struct {
 	Places       []placeBlock
 	Verdict      *placeBlock // the purpose verdict that failed, when the status is not broken
 	Fix          *fixView    // nil when no accepted fix
+	Advice       []string    // what to write where the project uses it, when the use is what is wrong
 	Elsewhere    []string    // places where it would also break but the project does not use it
 }
 
@@ -327,7 +328,7 @@ func buildBrokenCard(o pipeline.Outcome, pr pipeline.PurposeResult) brokenCard {
 		card.Label = "no cumple"
 	case "partial":
 		card.Label = "cumple a medias"
-	case "misused":
+	case "misused", "holds":
 		card.Label = "se usa donde no sirve"
 	}
 	if o.Status == pipeline.StatusUnplaced {
@@ -345,6 +346,13 @@ func buildBrokenCard(o pipeline.Outcome, pr pipeline.PurposeResult) brokenCard {
 			Attack:  v.BrokenBy,
 			Output:  v.Output,
 			Danger:  dangerSentence(v.Place),
+		}
+	}
+	if pipeline.WrongUse(o) {
+		for _, p := range o.Places {
+			if p.Used && !p.Resists && p.Place != "unknown" {
+				card.Advice = append(card.Advice, placeLabels[p.Place]+": "+pipeline.Advice(p.Place))
+			}
 		}
 	}
 	if o.Fix != nil && o.Fix.Accepted {
