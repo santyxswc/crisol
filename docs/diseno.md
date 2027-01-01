@@ -53,7 +53,7 @@ proyecto PHP
     │
     ▼
  banco de pruebas ──► la función real, en un contenedor sin red,
-    │                 contra 23 543 entradas de ataque
+    │                 contra 24 431 entradas de ataque
     ▼
  oráculo ───────────► por cada lugar: ¿alguna salida se sale del lugar?
     │
@@ -155,12 +155,14 @@ de toda la prueba tiene un tope. El contenedor protege al equipo del código
 que se prueba, pero no protege los resultados de él: un código hecho a
 propósito para falsificarlos corre en el mismo proceso de PHP que la prueba.
 
-La batería son 23 543 entradas: 75 ataques base, sus variantes de
+La batería son 24 431 entradas: 75 ataques base, sus variantes de
 codificación y mayúsculas, y cada uno colocado después y antes de
 separadores, detrás de rellenos de distinto largo y en medio de textos
-normales. Lo último importa: una función que corta el texto en un punto, o
+normales. Esto último importa: una función que corta el texto en un punto, o
 que solo mira el principio, pasa una batería de ataques sueltos y cae con
-uno compuesto.
+uno compuesto. Cada ataque base va además en las codificaciones que PHP sabe
+deshacer (de URL, entidades, `\u003c`, `\x3c`, base64 y otras): una función
+que primero escapa y después decodifica solo cae con un ataque codificado.
 
 ### El oráculo
 
@@ -224,7 +226,7 @@ hecho ya no vale. Las reglas se generan de los hechos en cada ejecución.
 
 ## Lo que el resultado significa
 
-- **Resiste** quiere decir: ninguna de las 23 543 entradas rompió esos
+- **Resiste** quiere decir: ninguna de las 24 431 entradas rompió esos
   lugares. No es una demostración para toda entrada posible.
 - **Rota** quiere decir: hay una entrada concreta, que está en el informe,
   con la que la salida rompe el lugar. Eso se puede comprobar a mano.

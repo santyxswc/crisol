@@ -45,7 +45,11 @@ func isWord(s string) bool {
 	}) < 0
 }
 
-// onlyBlanks reports whether the function returned every attack as it came,
+// shortInput is the length up to which an input tells what a function does to
+// its text: what changes only in longer ones is that the text is cut.
+const shortInput = 100
+
+// onlyBlanks reports whether the function returned every short attack as it came,
 // except for spaces, line breaks, control characters and the case of its
 // letters. Such a function does nothing for the page, whatever it was written
 // for: a function that removes line breaks is not a failed HTML escaper, while
@@ -59,7 +63,7 @@ func onlyBlanks(inputs []string, outputs []bench.Output) bool {
 	}
 	seen := false
 	for i, in := range inputs {
-		if i >= len(outputs) || outputs[i].Err != "" || isWord(in) {
+		if i >= len(outputs) || outputs[i].Err != "" || isWord(in) || len(in) > shortInput {
 			continue
 		}
 		seen = true

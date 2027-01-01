@@ -20,7 +20,7 @@ termina revisando cientos de avisos a mano, o dejando de leerlos.
 
 Una función de limpieza se puede ejecutar. Crisol hace eso en vez de
 opinar: si una entrada rompe la función, la muestra; si ninguna de las
-23 543 la rompe, lo dice y retira las alarmas que dependían de ella.
+24 431 la rompe, lo dice y retira las alarmas que dependían de ella.
 
 ## Cómo funciona
 
@@ -57,7 +57,7 @@ Todas las funciones se pudieron probar.
 
 | Función | Qué encontró Crisol |
 |---|---|
-| `esc` | Resiste 23 543 entradas en el cuerpo y en atributos entre comillas. Sus dos alarmas dejan de salir. |
+| `esc` | Resiste 24 431 entradas en el cuerpo y en atributos entre comillas. Sus dos alarmas dejan de salir. |
 | `etiqueta` | El dato entra por el segundo parámetro y pasa por otras dos funciones del proyecto. Resiste. |
 | `Texto::nombreArchivo` | Método estático que solo deja pasar letras, números, punto y guiones. Resiste en los ocho lugares, incluido un atributo sin comillas. |
 | `Texto::atributo` | Resiste donde se usa hoy, pero no entre comillas simples. No se escribe regla y su alarma se mantiene. |

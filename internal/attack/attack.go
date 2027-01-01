@@ -63,7 +63,8 @@ var carriers = []string{"Ana", "photo.jpg", "a/b/c", "page.php?id=7", "user@exam
 
 // Battery returns the inputs that a function is judged on: those of Inputs,
 // then every seed after and before each separator, after paddings of several
-// lengths, and at the start, in the middle and at the end of harmless texts.
+// lengths, and at the start, in the middle and at the end of harmless texts,
+// and every seed in the encodings that PHP functions decode.
 //
 // The plain seeds alone let through the functions that keep only a part of
 // their input. substr(strrchr($name, '.'), 1) returns nothing for
@@ -82,6 +83,9 @@ func Battery() []string {
 			half := len(text) / 2
 			inputs = append(inputs, seed+text, text[:half]+seed+text[half:], text+seed)
 		}
+	}
+	for _, seed := range seeds {
+		inputs = append(inputs, encoded(seed)...)
 	}
 	return inputs
 }

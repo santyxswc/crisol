@@ -11,6 +11,7 @@ import (
 	"errors"
 	"html"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,6 +91,15 @@ func TestUntouchedIsNotAFailedEscaper(t *testing.T) {
 	if got := Purpose(o).Purpose; got != "other" || o.Status != "broken" {
 		t.Errorf("only line breaks: purpose %q, status %q", got, o.Status)
 	}
+	o, _ = runActing(t, "html-escaper", func(s string) string {
+		if s = strings.ReplaceAll(s, "\n", " "); len(s) > 200 {
+			return s[:200]
+		}
+		return s
+	})
+	if got := Purpose(o).Purpose; got != "other" {
+		t.Errorf("line breaks and length: purpose %q", got)
+	}
 	for _, word := range []string{"<script>", "javascript:"} {
 		o, _ = runActing(t, "html-escaper", func(s string) string { return strings.ReplaceAll(s, word, "") })
 		if got := Purpose(o).Purpose; got != "fails" {
@@ -109,6 +119,22 @@ func TestMisused(t *testing.T) {
 	}
 	if sum := Summarize(res); sum.MalUsadas != 1 || sum.OtroProposito != 0 || sum.DefensasProbadas != 1 {
 		t.Errorf("summary = %+v", sum)
+	}
+}
+
+// TestDecodesAfterEscaping checks that a function that escapes first and
+// decodes afterwards fails: only an encoded attack shows it.
+func TestDecodesAfterEscaping(t *testing.T) {
+	t.Parallel()
+	o, _ := runActing(t, "html-escaper", func(s string) string {
+		escaped := html.EscapeString(s)
+		if plain, err := url.PathUnescape(escaped); err == nil {
+			return plain
+		}
+		return escaped
+	})
+	if got := Purpose(o); got.Purpose != "fails" || !strings.Contains(got.Verdict.BrokenBy, "%") {
+		t.Errorf("purpose = %+v", got)
 	}
 }
 

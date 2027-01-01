@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -46,6 +48,7 @@ type MethodDecl struct {
 // Idx holds an index of function and method declarations.
 type Idx struct {
 	decls   map[string][]Decl       // Lowercase function name -> declarations
+	all     map[string][]Decl       // The same, with the stand-ins of the tests
 	methods map[string][]MethodDecl // Lowercase "class::method" -> declarations
 }
 
@@ -87,7 +90,32 @@ func Index(root string) (*Idx, error) {
 	if err != nil {
 		return nil, err
 	}
+	idx.all = maps.Clone(idx.decls)
+	for name, list := range idx.decls {
+		idx.decls[name] = withoutTests(root, list)
+	}
 	return idx, nil
+}
+
+// withoutTests leaves out the declarations in the tests of the project when
+// the same function is also declared outside them: a stand-in written for a
+// test does not make the real one ambiguous.
+func withoutTests(root string, list []Decl) []Decl {
+	var real []Decl
+	for _, d := range list {
+		rel, err := filepath.Rel(root, d.Path)
+		if err != nil {
+			rel = d.Path
+		}
+		parts := strings.Split(strings.ToLower(filepath.ToSlash(filepath.Dir(rel))), "/")
+		if !slices.Contains(parts, "test") && !slices.Contains(parts, "tests") {
+			real = append(real, d)
+		}
+	}
+	if len(real) == 0 {
+		return list
+	}
+	return real
 }
 
 // indexFile parses a single PHP file and returns top-level function declarations
@@ -143,6 +171,13 @@ func (i *Idx) Find(name string) []Decl {
 	name = strings.TrimPrefix(name, "\\")
 	name = strings.ToLower(name)
 	return i.decls[name]
+}
+
+// FindAll returns what Find does and also the declarations that it leaves out
+// because they are stand-ins written for a test. A rule speaks of every
+// function with its name, so whoever writes one has to look at all of them.
+func (i *Idx) FindAll(name string) []Decl {
+	return i.all[strings.ToLower(strings.TrimPrefix(name, "\\"))]
 }
 
 // FindMethods returns all method declarations for a class::method name (case-insensitive).

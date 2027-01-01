@@ -693,7 +693,7 @@ func checkDeclarationConflict(cand engine.Candidate, subj subject, depIdx *deps.
 		return ""
 	}
 	// Function: find all declarations with the same name (case-insensitive).
-	decls := depIdx.Find(subj.declaredName())
+	decls := depIdx.FindAll(subj.declaredName())
 	if len(decls) <= 1 {
 		return ""
 	}

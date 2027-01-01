@@ -100,3 +100,38 @@ func TestFindReference(t *testing.T) {
 		t.Fatalf("found %d", len(got))
 	}
 }
+
+// TestIndexPrefersRealDeclarations checks that a stand-in of a test does not
+// hide the function of the project, and that two real ones stay ambiguous.
+func TestIndexPrefersRealDeclarations(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tests") // the project itself may live under such a name
+	for name, src := range map[string]string{
+		"lib/a.php":        "<?php function one($a) { return 1; } function two() {}",
+		"lib/b.php":        "<?php function two() {}",
+		"Tests/Unit/c.php": "<?php function one($a) { return 2; } function only() {}",
+	} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idx, err := Index(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := idx.Find("one"); len(got) != 1 || !strings.Contains(got[0].Source, "return 1") {
+		t.Errorf("one: %+v", got)
+	}
+	if got := len(idx.FindAll("One")); got != 2 {
+		t.Errorf("all of one: %d declarations, want 2", got)
+	}
+	if got := len(idx.Find("two")); got != 2 {
+		t.Errorf("two: %d declarations, want 2", got)
+	}
+	if got := len(idx.Find("only")); got != 1 {
+		t.Errorf("only: %d declarations, want 1", got)
+	}
+}
