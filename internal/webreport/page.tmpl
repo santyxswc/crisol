@@ -107,7 +107,7 @@ ul { margin: .3rem 0; padding-left: 1.4rem; }
 <h2>Defensas que no cumplen</h2>
 {{range .Broken}}
 <section class="card">
-<h3>{{.Name}}{{if .Label}} <span class="verdict-label {{if eq .Label "no cumple"}}bad{{else}}partial{{end}}">{{.Label}}</span>{{end}} <span class="file">({{.Path}}, líneas {{.Lines}})</span></h3>
+<h3>{{.Name}}{{if .Label}} <span class="verdict-label {{if eq .Label "cumple a medias"}}partial{{else}}bad{{end}}">{{.Label}}</span>{{end}} <span class="file">({{.Path}}, líneas {{.Lines}})</span></h3>
 {{if .UnknownPlace}}
 <p class="unknown-place">No se sabe en qué lugar de la página se escribe su resultado: que falle no prueba que una página sea vulnerable.</p>
 {{end}}

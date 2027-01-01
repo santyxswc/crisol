@@ -212,6 +212,9 @@ func runCheck(args []string) int {
 // defenceLine says how the defences did against what they were written for.
 func defenceLine(s pipeline.Summary) string {
 	line := fmt.Sprintf("Defensas puestas a prueba: %d (cumplen %d, a medias %d, no cumplen %d", s.DefensasProbadas, s.Cumplen, s.Parciales, s.Fallan)
+	if s.MalUsadas > 0 {
+		line += fmt.Sprintf(", usadas donde no sirven %d", s.MalUsadas)
+	}
 	if s.OtroProposito > 0 {
 		line += fmt.Sprintf(", escritas para otra cosa %d", s.OtroProposito)
 	}

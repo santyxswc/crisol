@@ -90,9 +90,25 @@ func TestUntouchedIsNotAFailedEscaper(t *testing.T) {
 	if got := Purpose(o).Purpose; got != "other" || o.Status != "broken" {
 		t.Errorf("only line breaks: purpose %q, status %q", got, o.Status)
 	}
-	o, _ = runActing(t, "html-escaper", func(s string) string { return strings.ReplaceAll(s, "<script>", "") })
-	if got := Purpose(o).Purpose; got != "fails" {
-		t.Errorf("only the script tag: purpose %q", got)
+	for _, word := range []string{"<script>", "javascript:"} {
+		o, _ = runActing(t, "html-escaper", func(s string) string { return strings.ReplaceAll(s, word, "") })
+		if got := Purpose(o).Purpose; got != "fails" {
+			t.Errorf("only %s: purpose %q", word, got)
+		}
+	}
+}
+
+// TestMisused checks a function written for queries that the project trusts
+// in a page.
+func TestMisused(t *testing.T) {
+	t.Parallel()
+	o, res := runActing(t, "sql-escaper", func(s string) string { return strings.ReplaceAll(s, "'", `\'`) })
+	got := Purpose(o)
+	if got.Purpose != "misused" || got.Verdict.Place != "html-body" || got.Verdict.BrokenBy == "" {
+		t.Errorf("purpose = %+v", got)
+	}
+	if sum := Summarize(res); sum.MalUsadas != 1 || sum.OtroProposito != 0 || sum.DefensasProbadas != 1 {
+		t.Errorf("summary = %+v", sum)
 	}
 }
 
@@ -114,7 +130,7 @@ func TestWritesMarkup(t *testing.T) {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
-	if leavesSpecials([]string{"abc"}, []bench.Output{{Value: "abc"}}) {
+	if onlyBlanks([]string{"abc"}, []bench.Output{{Value: "abc"}}) {
 		t.Error("without attacks nothing is known")
 	}
 }

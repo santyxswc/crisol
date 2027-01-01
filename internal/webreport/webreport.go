@@ -55,7 +55,7 @@ type brokenCard struct {
 	Name         string
 	Path         string
 	Lines        string
-	Label        string // "no cumple" or "cumple a medias", empty when the purpose is unknown
+	Label        string // "no cumple", "cumple a medias" or "se usa donde no sirve", empty when the purpose is unknown
 	UnknownPlace bool   // whether the place where the result is used is unknown
 	Places       []placeBlock
 	Verdict      *placeBlock // the purpose verdict that failed, when the status is not broken
@@ -224,6 +224,9 @@ func summarySentence(s pipeline.Summary) string {
 	if s.Fallan > 0 {
 		parts = append(parts, countPhrase(s.Fallan, "no cumple", "no cumplen"))
 	}
+	if s.MalUsadas > 0 {
+		parts = append(parts, countPhrase(s.MalUsadas, "se usa donde no sirve", "se usan donde no sirven"))
+	}
 	b.WriteString(joinAnd(parts))
 	if s.Reparadas == 1 {
 		b.WriteString(". 1 tiene un arreglo que pasó los mismos ataques.")
@@ -258,6 +261,7 @@ func figures(s pipeline.Summary) []figure {
 		{Label: "cumplen", Value: formatInt(s.Cumplen)},
 		{Label: "cumplen a medias", Value: formatInt(s.Parciales)},
 		{Label: "no cumplen", Value: formatInt(s.Fallan)},
+		{Label: "usadas donde no sirven", Value: formatInt(s.MalUsadas)},
 		{Label: "con arreglo comprobado", Value: formatInt(s.Reparadas)},
 		{Label: "ataques por defensa", Value: formatInt(s.AtaquesPorDefensa)},
 	}
@@ -292,6 +296,8 @@ func buildBrokenCard(o pipeline.Outcome, pr pipeline.PurposeResult) brokenCard {
 		card.Label = "no cumple"
 	case "partial":
 		card.Label = "cumple a medias"
+	case "misused":
+		card.Label = "se usa donde no sirve"
 	}
 	if o.Status == pipeline.StatusUnplaced {
 		card.UnknownPlace = true

@@ -92,7 +92,7 @@ type Outcome struct {
 	Audited      bool                 // no alarm goes through it; only its purpose is judged
 	NoRule       string               // missing places preventing rule creation
 	Withdrawn    string               // reason a previously written rule was withdrawn
-	Untouched    bool                 // it returned every special character of every attack: it does nothing for a page
+	Untouched    bool                 // it returned every attack as it came, except for blanks: it does nothing for a page
 	DeclConflict string               // multiple declarations with different bodies prevent rule creation
 }
 
@@ -373,7 +373,7 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 		Audited:      audited,
 		NoRule:       noRule,
 		DeclConflict: declConflict,
-		Untouched:    leavesSpecials(attack.Battery(), result.Outputs),
+		Untouched:    onlyBlanks(attack.Battery(), result.Outputs),
 	}
 	if audited {
 		outcome.Reason = "no alarm goes through it; only its purpose is judged"

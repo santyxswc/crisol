@@ -396,6 +396,8 @@ func purposeResultSpanish(purpose string) string {
 		return "cumple a medias"
 	case "fails":
 		return "no cumple"
+	case "misused":
+		return "se usa donde no sirve"
 	case "other":
 		return "otro propósito"
 	}
