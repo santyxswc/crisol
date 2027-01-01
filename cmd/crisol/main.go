@@ -245,7 +245,11 @@ func defenceLine(s pipeline.Summary) string {
 	if s.Dudosas > 0 {
 		line += fmt.Sprintf(", de propósito dudoso %d", s.Dudosas)
 	}
-	return line + fmt.Sprintf("); con arreglo comprobado: %d.", s.Reparadas)
+	line += fmt.Sprintf("); con arreglo comprobado: %d.", s.Reparadas)
+	if s.UsosPorRevisar > 0 {
+		line += fmt.Sprintf("\nPuntos que confían en una defensa donde no sirve, para revisar: %d.", s.UsosPorRevisar)
+	}
+	return line
 }
 
 // printSummary writes the summary of a run to w and returns the number of

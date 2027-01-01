@@ -94,6 +94,7 @@ type Outcome struct {
 	NoRule       string               // missing places preventing rule creation
 	Withdrawn    string               // reason a previously written rule was withdrawn
 	Untouched    bool                 // it returned every attack as it came, except for blanks: it does nothing for a page
+	Misplaced    []PlacedUse          // points that write its result in a place where it breaks
 	OwnQuotes    bool                 // it writes a whole JavaScript value, quotes included
 	DeclConflict string               // multiple declarations with different bodies prevent rule creation
 	Doubt        string               // what the second reading said, when it does not confirm that the function is a defence
@@ -160,6 +161,9 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 
 	store, audited := &facts.Store{}, &facts.Store{}
 	outcomes := processAll(ctx, cfg, candidates, store, audited, depIdx)
+	if err := findMisplaced(cfg, outcomes, depIdx); err != nil {
+		return Result{}, err
+	}
 
 	factsFile := filepath.Join(cfg.OutDir, "facts.json")
 	if err := store.Save(factsFile); err != nil {

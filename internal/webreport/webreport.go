@@ -72,6 +72,27 @@ type resistRow struct {
 	Inputs string
 }
 
+// misplacedRow is a file that trusts a defence where it breaks.
+type misplacedRow struct {
+	Where, Name, Place, Attack, Output, Advice string
+}
+
+// misplacedRows turns the points to review into rows of the page.
+func misplacedRows(res pipeline.Result) []misplacedRow {
+	var rows []misplacedRow
+	for _, r := range pipeline.MisplacedRows(res) {
+		lines := make([]string, len(r.Lines))
+		for i, n := range r.Lines {
+			lines[i] = strconv.Itoa(n)
+		}
+		rows = append(rows, misplacedRow{
+			Where: r.Path + ":" + strings.Join(lines, ", "), Name: r.Function, Place: placeLabels[r.Place],
+			Attack: r.BrokenBy, Output: r.Output, Advice: pipeline.Advice(r.Place),
+		})
+	}
+	return rows
+}
+
 // untestedGroup is a group of functions that could not be tested, by reason.
 type untestedGroup struct {
 	Reason    string
@@ -87,6 +108,7 @@ type pageData struct {
 	Broken      []brokenCard
 	Resists     []resistRow
 	HasResists  bool
+	Misplaced   []misplacedRow
 	Other       []string
 	HasOther    bool
 	Untested    []untestedGroup
@@ -205,6 +227,7 @@ func buildPage(res pipeline.Result, project string, when time.Time) pageData {
 		Broken:      brokenCards,
 		Resists:     resistRows,
 		HasResists:  len(resistRows) > 0,
+		Misplaced:   misplacedRows(res),
 		Other:       other,
 		HasOther:    len(other) > 0,
 		Untested:    untested,

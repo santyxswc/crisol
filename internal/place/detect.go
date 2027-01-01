@@ -115,10 +115,17 @@ func Locate(src []byte, line, col int, opts Options) (Place, Reason) {
 		return Unknown, ReasonPosition
 	}
 	text := string(src)
-	all, at, reason := blocksOf(text, off)
+	all := readBlocks(text)
+	at, reason := blockAt(all, off)
 	if reason != "" {
 		return Unknown, reason
 	}
+	return locateIn(text, all, at, off, opts)
+}
+
+// locateIn is Locate for an offset in the code of the block at, when the
+// blocks of the file were read already.
+func locateIn(text string, all []*phpBlock, at, off int, opts Options) (Place, Reason) {
 	blocks, last := all[:at+1], all[at]
 	scope := scopeOf(text, all, off)
 	stmt := last.outputAt(text, off)
@@ -179,10 +186,23 @@ func Locate(src []byte, line, col int, opts Options) (Place, Reason) {
 	return stmt.place(pg, last.writtenAfter(text, last.statementEnd(off)))
 }
 
-// blocksOf returns the PHP blocks of the file and the index of the one that
-// has the offset in its code, or the reason why there is none.
-func blocksOf(text string, off int) (blocks []*phpBlock, at int, reason Reason) {
-	at = -1
+// blockAt returns the index of the block that has the offset in its code, or
+// the reason why there is none.
+func blockAt(blocks []*phpBlock, off int) (int, Reason) {
+	if n := len(blocks); n > 0 && blocks[n-1].broken {
+		return 0, ReasonPHP
+	}
+	for i, b := range blocks {
+		if off >= b.start && off < b.end && b.isCode(off) {
+			return i, ""
+		}
+	}
+	return 0, ReasonPosition // the position is in the HTML or in a text
+}
+
+// readBlocks returns the PHP blocks of the file. When one could not be read,
+// it is the last.
+func readBlocks(text string) (blocks []*phpBlock) {
 	open := 0 // functions whose body is open
 	var brackets []bool
 	for i := 0; i < len(text); {
@@ -191,17 +211,11 @@ func blocksOf(text string, off int) (blocks []*phpBlock, at int, reason Reason) 
 			break
 		}
 		block := lexPHP(text, start)
-		if block.broken {
-			return nil, 0, ReasonPHP
-		}
 		block.inFunction = open
-		if off >= block.start && off < block.end {
-			if !block.isCode(off) {
-				return nil, 0, ReasonPosition
-			}
-			at = len(blocks)
-		}
 		blocks = append(blocks, &block)
+		if block.broken {
+			return blocks
+		}
 		for _, p := range block.pieces {
 			switch p.kind {
 			case pieceOpen:
@@ -220,10 +234,7 @@ func blocksOf(text string, off int) (blocks []*phpBlock, at int, reason Reason) 
 		}
 		i = block.end
 	}
-	if at < 0 {
-		return nil, 0, ReasonPosition // the position is in the HTML
-	}
-	return blocks, at, ""
+	return blocks
 }
 
 // harmless reports whether the literals of the code between two offsets leave

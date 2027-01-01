@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"fmt"
 	"html"
+	"strconv"
 	"strings"
 	"time"
 
@@ -175,6 +176,8 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 
 	// Qué tan buenas son las defensas
 	buf.WriteString(defenceQualitySection(res))
+
+	buf.WriteString(misplacedSection(res))
 
 	buf.WriteString(doubtfulSection(doubtful))
 
@@ -663,6 +666,29 @@ func joinOrNone(names []string) string {
 		return "ninguno de los probados"
 	}
 	return strings.Join(names, ", ")
+}
+
+// misplacedSection lists the points that trust a defence in a place where the
+// test broke it.
+func misplacedSection(res pipeline.Result) string {
+	rows := pipeline.MisplacedRows(res)
+	if len(rows) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## Defensas usadas donde no sirven\n\n")
+	b.WriteString("Estos puntos del proyecto escriben lo que devuelve una función en un lugar donde la prueba la rompió. Un analizador que confía en la función no avisa de ellos. No se sabe si un visitante controla el dato que llega ahí: son puntos para revisar, no fallas demostradas.\n\n")
+	b.WriteString("| Dónde | Función | Lugar | Ataque que pasa | Lo que se escribe | Qué hacer |\n|---|---|---|---|---|---|\n")
+	for _, r := range rows {
+		lines := make([]string, len(r.Lines))
+		for i, n := range r.Lines {
+			lines[i] = strconv.Itoa(n)
+		}
+		fmt.Fprintf(&b, "| %s:%s | %s | %s | %s | %s | %s |\n", r.Path, strings.Join(lines, ", "), r.Function,
+			placeLabel(r.Place), "`"+escapeCell(r.BrokenBy)+"`", "`"+escapeCell(r.Output)+"`", pipeline.Advice(r.Place))
+	}
+	b.WriteString("\n")
+	return b.String()
 }
 
 // doubtfulSection lists the functions that one reading of the model calls a

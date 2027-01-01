@@ -185,6 +185,9 @@ type Summary struct {
 	// Dudosas are functions that one reading of the model calls a defence and
 	// the other does not. They do not count as tested defences.
 	Dudosas int `json:"dudosas"`
+	// UsosPorRevisar are the points that write the result of a tested defence
+	// in a place where it breaks, whether an alarm names them or not.
+	UsosPorRevisar int `json:"usos_por_revisar"`
 	// AtaquesPorDefensa is how many attacks each tested defence received.
 	AtaquesPorDefensa int `json:"ataques_por_defensa"`
 }
@@ -198,6 +201,9 @@ func Summarize(res Result) Summary {
 	s.AlarmasRestantes = res.After
 	s.AlarmasSilenciadas = res.Silenced
 	s.Funciones = len(res.Outcomes)
+	for _, r := range MisplacedRows(res) {
+		s.UsosPorRevisar += len(r.Lines)
+	}
 
 	for _, o := range res.Outcomes {
 		pr := Purpose(o)
