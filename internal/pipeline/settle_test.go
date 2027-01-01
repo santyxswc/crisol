@@ -173,6 +173,7 @@ func inUnquoted(functions ...string) string {
 // TestSettleBasicPlaces: alarms in basic places are silenced by any rule,
 // and nothing is withdrawn.
 func TestSettleBasicPlaces(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := page(t, dir, inBody("basic"), inBody("strict"))
 	scanner := &routedScanner{alarms: []routedAlarm{
@@ -189,6 +190,7 @@ func TestSettleBasicPlaces(t *testing.T) {
 // without quotes goes through the function that resists there. The rule of
 // the other function, which does not, stays: it did not silence that alarm.
 func TestSettleOtherPlaceThroughFunctionThatResists(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := page(t, dir, inBody("basic"), inUnquoted("strict"))
 	strict, _ := tested("strict", everyPlace()...)
@@ -210,6 +212,7 @@ func TestSettleOtherPlaceThroughFunctionThatResists(t *testing.T) {
 // the basic places. Its rule is withdrawn, and with it the alarm that it
 // silenced in the body comes back too.
 func TestSettleWithdrawsRuleWhereFunctionDoesNotResist(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := page(t, dir, inBody("basic"), inUnquoted("basic"), inBody("strict"))
 	scanner := &routedScanner{alarms: []routedAlarm{
@@ -231,6 +234,7 @@ func TestSettleWithdrawsRuleWhereFunctionDoesNotResist(t *testing.T) {
 // the function that resists there the alarm comes back, so the other rule
 // is withdrawn.
 func TestSettleTwoRoutes(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := page(t, dir, inUnquoted("strict", "basic"))
 	scanner := &routedScanner{alarms: []routedAlarm{
@@ -246,6 +250,7 @@ func TestSettleTwoRoutes(t *testing.T) {
 // silence an alarm, not even one that resists in every place there is a test
 // for.
 func TestSettleUnknownPlace(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := page(t, dir, inBody("basic"), inBody("strict"))
 	f[0].Path, f[1].Path = "missing-a.php", "missing-b.php"
@@ -268,6 +273,7 @@ func TestSettleUnknownPlace(t *testing.T) {
 // the unknown place is withdrawn, whichever it is. The other one keeps
 // silencing its own alarm in the body.
 func TestSettleUnknownPlaceOneGuilty(t *testing.T) {
+	t.Parallel()
 	for guilty, name := range []string{"basic", "strict"} {
 		t.Run(name, func(t *testing.T) {
 			innocent := 1 - guilty
@@ -296,6 +302,7 @@ func TestSettleUnknownPlaceOneGuilty(t *testing.T) {
 // attribute without quotes, only the one that the alarm goes through loses
 // its rule.
 func TestSettleKnownPlaceOneGuilty(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := page(t, dir, inUnquoted("basic"), inBody("other"))
 	scanner := &routedScanner{alarms: []routedAlarm{
@@ -315,6 +322,7 @@ func TestSettleKnownPlaceOneGuilty(t *testing.T) {
 // that does not resist in its place, so neither rule silences it alone. Both
 // are withdrawn, and the rule that holds there is not.
 func TestSettleSeveralTogether(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := page(t, dir, inUnquoted("basic", "other"), inUnquoted("strict"))
 	scanner := &routedScanner{alarms: []routedAlarm{
@@ -335,6 +343,7 @@ func TestSettleSeveralTogether(t *testing.T) {
 // TestResistsInUnknown: no verdict makes a function resist in a place that
 // could not be determined.
 func TestResistsInUnknown(t *testing.T) {
+	t.Parallel()
 	fact, _ := tested("strict", everyPlace()...)
 	verdicts := append(fact.Places, facts.PlaceVerdict{Place: string(place.Unknown), Resists: true})
 	if resistsIn(verdicts, place.Unknown) {
@@ -348,6 +357,7 @@ func TestResistsInUnknown(t *testing.T) {
 // TestInsertMethod: a method added to the class under test goes inside the
 // class and is static.
 func TestInsertMethod(t *testing.T) {
+	t.Parallel()
 	wrapped := wrapMethodInClass("Texto", "a", "public static function a($v)\n{\n    return self::b($v);\n}")
 	got := insertMethod(wrapped, "function b($v)\n{\n    return trim($v);\n}")
 	want := "class Texto {\npublic static function a($v)\n{\n    return self::b($v);\n}\npublic static function b($v)\n{\n    return trim($v);\n}\n}"
@@ -359,6 +369,7 @@ func TestInsertMethod(t *testing.T) {
 // TestFragmentsInBody: the place of an output in a file that does not start
 // the page is known only when the run assumes where it is included.
 func TestFragmentsInBody(t *testing.T) {
+	t.Parallel()
 	dir, line := t.TempDir(), inBody("basic")
 	basic, _ := tested("basic", basicPlaces...)
 	live := []facts.Fact{basic}
@@ -387,6 +398,7 @@ func TestFragmentsInBody(t *testing.T) {
 // echo writes, but an argument of another that may put it anywhere. The rule
 // must not silence that alarm, and the function has no known place there.
 func TestSettleResultInsideOtherMarkup(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := page(t, dir, "<p><?php echo build(strict($_GET['a'])); ?></p>", inBody("basic"))
 	scanner := &routedScanner{alarms: []routedAlarm{

@@ -162,6 +162,7 @@ func (p *probeFailRunner) Run(ctx context.Context, job bench.Job) (bench.Result,
 }
 
 func TestRun_Resists(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 
 	model := &fakeModel{
@@ -248,6 +249,7 @@ func TestRun_Resists(t *testing.T) {
 }
 
 func TestRun_BrokenInAttrSingle_Repaired(t *testing.T) {
+	t.Parallel()
 	// Use a runner that fails first (probe), then succeeds with fix
 	runCount := 0
 	runner := &fakeRunner{fake: &bench.Fake{Func: func(input string) string {
@@ -337,6 +339,7 @@ func TestRun_BrokenInAttrSingle_Repaired(t *testing.T) {
 }
 
 func TestRun_Method(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
 		describeResp: propose.Description{Class: "html-escaper", Call: "Helper::clean($x)", Reason: ""},
@@ -402,6 +405,7 @@ func TestRun_Method(t *testing.T) {
 }
 
 func TestRun_ModelNone(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
 		describeResp: propose.Description{Class: "none", Call: "clean_input($x)", Reason: "not a sanitizer"},
@@ -464,6 +468,7 @@ func TestRun_ModelNone(t *testing.T) {
 }
 
 func TestRun_UnknownPlace(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
 		describeResp: propose.Description{Class: "html-escaper", Call: "clean_input($x)", Reason: ""},
@@ -552,6 +557,7 @@ echo clean_input($_GET['x']);
 
 // Test A: Multiple parameters - each param tested separately
 func TestRun_MultipleParams(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
 		describeResp: propose.Description{
@@ -621,6 +627,7 @@ func TestRun_MultipleParams(t *testing.T) {
 
 // Test B: Constant output detection
 func TestRun_ConstantOutput(t *testing.T) {
+	t.Parallel()
 	runner := &constantRunner{value: "safe"}
 	model := &fakeModel{
 		describeResp: propose.Description{
@@ -691,6 +698,7 @@ func TestRun_ConstantOutput(t *testing.T) {
 
 // Test C: Dependency resolution with undefined function
 func TestRun_UndefinedFunctionResolved(t *testing.T) {
+	t.Parallel()
 	// First, test the probeFailRunner directly
 	t.Run("probeFailRunner_direct", func(t *testing.T) {
 		runner := &probeFailRunner{
@@ -798,6 +806,7 @@ function helper_escape($x) {
 
 // Test C: Undefined function not found -> not-run
 func TestRun_UndefinedFunctionNotFound(t *testing.T) {
+	t.Parallel()
 	runner := &probeFailRunner{
 		missingFunc: "nonexistent_func",
 		addedFunc:   "nonexistent_func",
@@ -888,6 +897,7 @@ func (r *recordingRunner) Run(ctx context.Context, job bench.Job) (bench.Result,
 // Test D: a function that needs a constant of the program is not run with a
 // value that the model made up, and ends with the message of PHP.
 func TestRun_NeedsConstantOfTheProgram(t *testing.T) {
+	t.Parallel()
 	const message = `Undefined constant "ESCAPE_FLAGS"`
 	runner := &recordingRunner{runner: &sourceRunner{needs: "define(", missing: bench.MissingPrefix + message}}
 	o := runOne(t, Config{Runner: runner, Model: &fakeModel{
@@ -911,6 +921,7 @@ func TestRun_NeedsConstantOfTheProgram(t *testing.T) {
 // Test D: PHP code that the model gives unasked is ignored, and the function
 // is run without it.
 func TestRun_ModelPreludeIgnored(t *testing.T) {
+	t.Parallel()
 	runner := &recordingRunner{runner: &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}}
 	o := runOne(t, Config{Runner: runner, Model: &fakeModel{
 		describeResp: propose.Description{Class: "html-escaper", Call: "clean_input($x)"},
@@ -929,6 +940,7 @@ func TestRun_ModelPreludeIgnored(t *testing.T) {
 
 // TestRun_StaticMethodResists tests a static method that resists and gets a rule.
 func TestRun_StaticMethodResists(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 
 	model := &fakeModel{
@@ -1022,6 +1034,7 @@ class URL {
 
 // TestRun_NonStaticMethod tests a non-static method (should be not-run).
 func TestRun_NonStaticMethod(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
 		describeResp: propose.Description{
@@ -1098,6 +1111,7 @@ class Helper {
 
 // TestRun_StaticMethodCallsSelf tests a static method that calls self::other() which is then added.
 func TestRun_StaticMethodCallsSelf(t *testing.T) {
+	t.Parallel()
 	runner := &sourceRunner{needs: "function escape", missing: "Call to undefined method Helper::escape()"}
 
 	model := &fakeModel{
@@ -1186,6 +1200,7 @@ class Helper {
 
 // TestRun_StaticMethodNeedsClassConstant tests a static method that needs a class constant.
 func TestRun_StaticMethodNeedsClassConstant(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: func(input string) string {
 		panic("Undefined class constant 'Helper::FLAGS'")
 	}}}
@@ -1293,6 +1308,7 @@ func (c *countingScanner) Scan(ctx context.Context, dir string, ruleDirs []strin
 // TestRun_DeclaredOnceGetsRule tests that a function declared once and
 // resisting gets its rule written.
 func TestRun_DeclaredOnceGetsRule(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
 		describeResp: propose.Description{
@@ -1363,6 +1379,7 @@ func TestRun_DeclaredOnceGetsRule(t *testing.T) {
 // in two files with different bodies gets no rule, and the report contains
 // the conflict message.
 func TestRun_DeclaredTwiceDifferentBodyNoRule(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
 		describeResp: propose.Description{
@@ -1445,6 +1462,7 @@ func TestRun_DeclaredTwiceDifferentBodyNoRule(t *testing.T) {
 // TestRun_DeclaredTwiceSameBodyGetsRule tests that a function declared
 // twice with identical bodies still gets its rule.
 func TestRun_DeclaredTwiceSameBodyGetsRule(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
 		describeResp: propose.Description{
@@ -1522,6 +1540,7 @@ func TestRun_DeclaredTwiceSameBodyGetsRule(t *testing.T) {
 // declared twice in one file under if (!function_exists(...)) with
 // different bodies gets no rule.
 func TestRun_DeclaredTwiceInOneFileUnderIfNoRule(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
 		describeResp: propose.Description{
@@ -1610,6 +1629,7 @@ if (!function_exists('clean_input')) {
 // that a static method in two classes with the same short name but different
 // namespaces gets no rule if bodies differ.
 func TestRun_StaticMethodTwoClassesSameShortNameDifferentNamespaceNoRule(t *testing.T) {
+	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
 	model := &fakeModel{
 		describeResp: propose.Description{
@@ -1700,6 +1720,7 @@ class Helper {
 // a static method in two classes with different short names each gets its
 // own rule (they are different declarations).
 func TestRun_StaticMethodTwoClassesDifferentShortNameEachGetsRule(t *testing.T) {
+	t.Parallel()
 	// Test each class separately since the fake model returns a fixed response.
 	for _, tc := range []struct {
 		name       string
@@ -1886,6 +1907,7 @@ func (r *attrUnquotedBreakingRunner) Run(ctx context.Context, job bench.Job) (be
 // function. The rule must be withdrawn because it silenced an alarm in a place
 // where the function doesn't resist.
 func TestRun_MaxLimitSettleChecksAllCandidates(t *testing.T) {
+	t.Parallel()
 	// Candidate 1: "basic" - resists in basic places (html-body, attr-double, attr-single)
 	// Candidate 2: "other" - has an alarm in attr-unquoted that goes through "basic"
 	//

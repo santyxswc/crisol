@@ -38,6 +38,7 @@ var pilotColumns = map[int]place.Place{
 // function: they were produced once by running testdata/pilot_functions.php
 // in the bench with PHP 8.2, so that this test needs no container.
 func TestPilotTable(t *testing.T) {
+	t.Parallel()
 	file, err := os.Open("testdata/pilot_outputs.json.gz")
 	if err != nil {
 		t.Fatal(err)
@@ -68,6 +69,7 @@ func TestPilotTable(t *testing.T) {
 			t.Fatalf("row %q has %d cells", row, len(cells))
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			results := outputs[name]
 			if len(results) != len(inputs) {
 				t.Fatalf("%d outputs for %d inputs", len(results), len(inputs))

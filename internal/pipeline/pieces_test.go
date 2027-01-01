@@ -82,6 +82,7 @@ func escaperModel(name string) *fakeModel {
 // TestClassifyError tells the errors of a missing piece from the errors of
 // the function.
 func TestClassifyError(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		text        string
 		kind        missingKind
@@ -139,6 +140,7 @@ func (r *lateRunner) Run(_ context.Context, job bench.Job) (bench.Result, error)
 // TestRunAddsWhatOnlySomeInputsAskFor: a helper that one input of the
 // battery calls is added and the battery run again.
 func TestRunAddsWhatOnlySomeInputsAskFor(t *testing.T) {
+	t.Parallel()
 	for _, fatal := range []bool{false, true} {
 		runner := &recordingRunner{runner: &lateRunner{needs: "function helper(", missing: "Call to undefined function helper()", fatal: fatal}}
 		o := runOne(t, Config{Runner: runner, Model: escaperModel("clean_input")},
@@ -161,6 +163,7 @@ func TestRunAddsWhatOnlySomeInputsAskFor(t *testing.T) {
 // TestRunNeverToleratesAMissingPiece: one input in the whole battery that
 // lacks a piece the project cannot give is enough to conclude nothing.
 func TestRunNeverToleratesAMissingPiece(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ message, code string }{
 		{"Call to undefined function nowhere()", "undefined-function"},
 		{`Class "Html" not found`, "needs-class"},
@@ -179,6 +182,7 @@ func TestRunNeverToleratesAMissingPiece(t *testing.T) {
 // TestRunToleratesAFewOwnErrors: an exception that the function throws on one
 // input is its own, and the rest is judged.
 func TestRunToleratesAFewOwnErrors(t *testing.T) {
+	t.Parallel()
 	o := runOne(t, Config{Runner: &lateRunner{missing: "value not accepted"}, Model: escaperModel("clean_input")},
 		"function clean_input($x) {\n    return htmlspecialchars($x);\n}")
 	if o.Status != "resists" {
@@ -189,6 +193,7 @@ func TestRunToleratesAFewOwnErrors(t *testing.T) {
 // TestRunAddsAtMostTheLimit: a chain of helpers longer than the limit ends
 // the candidate.
 func TestRunAddsAtMostTheLimit(t *testing.T) {
+	t.Parallel()
 	var lib strings.Builder
 	lib.WriteString("function clean_input($x) {\n    return h0($x);\n}")
 	for i := range maxAdded + 1 {
@@ -216,6 +221,7 @@ func (chainRunner) Run(_ context.Context, job bench.Job) (bench.Result, error) {
 // TestApplyFixKeepsAddedMethods: the fix of a method runs next to the
 // methods that the original needed.
 func TestApplyFixKeepsAddedMethods(t *testing.T) {
+	t.Parallel()
 	s := subject{wrapped: true, class: "Helper", methods: []string{"function escape($v) { return $v; }"}}
 	got := s.applyFix("public static function sanitize($x) { return self::escape($x); }")
 	for _, want := range []string{"class Helper {", "public static function sanitize(", "public static function escape("} {
@@ -248,6 +254,7 @@ func (fixRunner) Run(_ context.Context, job bench.Job) (bench.Result, error) {
 // TestRepairRejectsAFixThatLacksAPiece: a fix that was not run whole is not
 // accepted.
 func TestRepairRejectsAFixThatLacksAPiece(t *testing.T) {
+	t.Parallel()
 	model := escaperModel("clean_input")
 	model.fixResp = "function clean_input($x) {\n    return $x === 'a' ? nowhere($x) : htmlspecialchars($x);\n}"
 	o := runOne(t, Config{Runner: fixRunner{}, Model: model, Repair: true},
@@ -299,6 +306,7 @@ func (m *promptModel) Chat(ctx context.Context, msgs []llm.Message) (string, err
 // TestRepairStaticMethod: the model gets and returns the text of the method
 // alone, and the fix is run in the class with the helper that was added.
 func TestRepairStaticMethod(t *testing.T) {
+	t.Parallel()
 	const fix = "public static function sanitize($x) {\n    return self::tidy(htmlspecialchars($x, ENT_QUOTES));\n}"
 	model := &promptModel{fakeModel: escaperModel("Helper::sanitize")}
 	model.fixResp = fix
@@ -321,6 +329,7 @@ func TestRepairStaticMethod(t *testing.T) {
 
 // TestDeclaredName: the name in a declaration has no class and no namespace.
 func TestDeclaredName(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]string{"esc": "esc", `App\esc`: "esc", "Helper::esc": "esc", `App\Helper::esc`: "esc"} {
 		if got := (subject{name: name}).declaredName(); got != want {
 			t.Errorf("declaredName of %s = %q, want %q", name, got, want)
@@ -331,6 +340,7 @@ func TestDeclaredName(t *testing.T) {
 // TestRunUnknownUseIsNeverConcluded: the function resists in the eight places,
 // and its only use is at the start of an address, which none of them covers.
 func TestRunUnknownUseIsNeverConcluded(t *testing.T) {
+	t.Parallel()
 	letters := func(s string) string {
 		return strings.Map(func(r rune) rune {
 			if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
@@ -365,6 +375,7 @@ func TestRunUnknownUseIsNeverConcluded(t *testing.T) {
 
 // TestStatusOf: a broken place of use decides before an unknown one.
 func TestStatusOf(t *testing.T) {
+	t.Parallel()
 	holds := facts.PlaceVerdict{Place: "html-body", Resists: true, Used: true}
 	broken := facts.PlaceVerdict{Place: "attr-single", Used: true}
 	unused := facts.PlaceVerdict{Place: "attr-unquoted"}
