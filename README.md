@@ -128,7 +128,10 @@ bin/crisol compare -facts .crisol/facts.json examples/tienda
 
 En la carpeta de resultados de `check` quedan `informe.md`, `facts.json` (lo
 comprobado, con la huella del código de cada función), `rules/crisol.yaml`
-(las reglas para sink-php) y `crisol.log`.
+(las reglas para sink-php) y `crisol.log`. Con `-repair`, en `parches/` quedan
+parches propuestos: pasaron las mismas pruebas que la función rota, pero son
+solo propuestas, que una persona revisa y aplica con `git apply`; Crisol nunca
+cambia el proyecto.
 
 El código de salida es 0 si no hay defensas rotas, 1 si las hay y 2 si
 hubo un error.
