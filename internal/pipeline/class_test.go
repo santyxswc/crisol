@@ -23,6 +23,7 @@ import (
 // file-name filter, a SQL escaper and so on. The alarm is in a page, so the
 // function is run and judged there like an HTML escaper.
 func TestRunTestsEveryKindOfDefence(t *testing.T) {
+	t.Parallel()
 	for _, class := range []string{"path-check", "sql-escaper", "shell-escaper", "url-check", "number", "js-escaper"} {
 		t.Run(class, func(t *testing.T) {
 			root := t.TempDir()

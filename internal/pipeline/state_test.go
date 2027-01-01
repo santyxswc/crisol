@@ -17,6 +17,7 @@ import (
 // TestStateReads finds the reads of state in code, and nothing in comments,
 // strings or names that only look like them.
 func TestStateReads(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		code string
 		want []string
@@ -50,6 +51,7 @@ func TestStateReads(t *testing.T) {
 // TestRunFunctionThatReadsState: it is neither run nor asked about, and gets
 // no rule, verdict or repair.
 func TestRunFunctionThatReadsState(t *testing.T) {
+	t.Parallel()
 	runner := &recordingRunner{runner: &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}}
 	model := escaperModel("clean_input")
 	o := runOne(t, Config{Runner: runner, Model: model, Repair: true},
@@ -71,6 +73,7 @@ func TestRunFunctionThatReadsState(t *testing.T) {
 // TestRunAddedPieceThatReadsState: a helper that reads state is not run,
 // whether a function or a method, asked for by the probe or later.
 func TestRunAddedPieceThatReadsState(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, lib, missing, helper string
 	}{
@@ -117,6 +120,7 @@ func TestRunAddedPieceThatReadsState(t *testing.T) {
 
 // TestRepairRejectsAFixThatReadsState: a proposal that reads state is not run.
 func TestRepairRejectsAFixThatReadsState(t *testing.T) {
+	t.Parallel()
 	runner := &recordingRunner{runner: &fakeRunner{fake: &bench.Fake{Func: func(s string) string { return s }}}}
 	model := escaperModel("clean_input")
 	model.fixResp = "function clean_input($x) {\n    global $charset;\n    return htmlspecialchars($x, ENT_QUOTES, $charset);\n}"
