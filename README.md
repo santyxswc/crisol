@@ -92,10 +92,24 @@ Opciones de `crisol check`:
 | `-repair` | Propone arreglos para las funciones rotas. |
 | `-rounds` | Intentos de arreglo por función (por defecto 2). |
 | `-max` | Límite de funciones a probar. |
-| `-fragments-in-body` | Supone que los archivos que no empiezan la página se incluyen en el texto de la página. Sin ella, el lugar de sus salidas es desconocido. |
+| `-fragments-in-body` | Supone que los archivos que no empiezan la página se incluyen en el texto de la página, y que ahí se llama a las funciones que escriben. Sin ella, el lugar de esas salidas es desconocido. |
 | `-no-model` | Ejecuta sin modelo: prueba y reporta, pero no silencia nada. |
 
-En la carpeta de resultados quedan `informe.md`, `facts.json` (lo
+`crisol places` no prueba nada: dice en qué lugares de la página escriben las
+alarmas de XSS y, cuando el lugar es desconocido, por qué. Sirve para saber
+antes de una ejecución cuánto se podrá concluir.
+
+```bash
+bin/crisol places -sink-php /ruta/a/sink-php examples/tienda
+```
+
+| Opción | Qué hace |
+|---|---|
+| `-sink-php` | Ruta del binario de sink-php. |
+| `-fragments-in-body` | La misma suposición que en `check`. |
+| `-list` | Con un motivo de la tabla, como `nested`, lista `archivo:línea:columna` de sus puntos. |
+
+En la carpeta de resultados de `check` quedan `informe.md`, `facts.json` (lo
 comprobado, con la huella del código de cada función), `rules/crisol.yaml`
 (las reglas para sink-php) y `crisol.log`.
 

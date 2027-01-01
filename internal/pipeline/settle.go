@@ -46,7 +46,7 @@ func settle(ctx context.Context, cfg Config, all []facts.Fact, rulesDir string, 
 		gone := silencedBy(before, report)
 		byPlace := make(map[place.Place][]engine.Finding)
 		for _, f := range gone {
-			p := placeOf(cfg, f)
+			p := placeOf(cfg, f, live)
 			byPlace[p] = append(byPlace[p], f)
 		}
 		places := make([]place.Place, 0, len(byPlace))
@@ -194,9 +194,14 @@ func ruled(all []facts.Fact, outcomes []Outcome) []facts.Fact {
 	return out
 }
 
-// placeOf returns the place where the finding writes its data, or
-// place.Unknown when the file cannot be read or the place not determined.
-func placeOf(cfg Config, f engine.Finding) place.Place {
+// placeOf returns the place where the finding writes what one of the functions
+// of the facts returned, or place.Unknown when the file cannot be read, the
+// place is not determined or something else is written.
+func placeOf(cfg Config, f engine.Finding, live []facts.Fact) place.Place {
+	opts := place.Options{FragmentsInBody: cfg.FragmentsInBody}
+	for _, fact := range live {
+		opts.Functions = append(opts.Functions, fact.Function)
+	}
 	path := f.Path
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(cfg.Root, path)
@@ -205,7 +210,7 @@ func placeOf(cfg Config, f engine.Finding) place.Place {
 	if err != nil {
 		return place.Unknown
 	}
-	return place.DetectWith(data, f.Line, f.Column, place.Options{FragmentsInBody: cfg.FragmentsInBody})
+	return place.DetectWith(data, f.Line, f.Column, opts)
 }
 
 // resistsIn reports whether the verdicts say that the function resists in

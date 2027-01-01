@@ -504,7 +504,7 @@ func TestRun_UnknownPlace(t *testing.T) {
 	pagePath := filepath.Join(cfg.Root, "page.php")
 	heredocContent := `<!doctype html><html><body><?php
 $template = <<<HTML
-<div>Hello</div>
+<div title="Hello
 HTML;
 echo clean_input($_GET['x']);
 `

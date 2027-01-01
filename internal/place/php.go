@@ -1,7 +1,7 @@
 /*
  * @file php.go
  * @brief Splits a PHP file into HTML and PHP blocks, and finds the string
- *        literals and the statements of a block.
+ *        literals, the statements and the functions of a block.
  * @author Santiago Caicedo
  */
 
@@ -30,15 +30,29 @@ type piece struct {
 	kind       pieceKind
 	start, end int    // offsets in the file, end not included
 	text       string // value of a literal, with its escapes resolved
+	parts      []part // the literal, with its variables apart from the text
+	function   bool   // the bracket opens the body of a function
+}
+
+// part is a piece of what an expression writes: text that the program holds,
+// or a value that is only known when it runs.
+type part struct {
+	text       string
+	value      bool
+	start, end int      // where the code of the value is
+	literals   []string // the literals in the code of the value
+	noText     bool     // the value is a number or a boolean
 }
 
 // phpBlock is one block of PHP code of a file.
 type phpBlock struct {
-	codeStart int     // offset where the position of a statement may be
-	codeEnd   int     // offset of the closing tag, or of the end of the file
-	end       int     // offset where the HTML goes on
-	pieces    []piece // in the order in which they end
-	broken    bool    // the code could not be read, so its end is not known
+	start      int     // offset of the opening tag
+	inFunction int     // how many functions are open before the block
+	codeStart  int     // offset where the position of a statement may be
+	codeEnd    int     // offset of the closing tag, or of the end of the file
+	end        int     // offset where the HTML goes on
+	pieces     []piece // in the order in which they end
+	broken     bool    // the code could not be read, so its end is not known
 }
 
 // nextPHP returns the offset of the next PHP opening tag at or after i, or
@@ -61,7 +75,7 @@ func nextPHP(text string, i int) int {
 // lexPHP reads the PHP block that opens at start.
 func lexPHP(text string, start int) phpBlock {
 	l := &phpLexer{text: text}
-	block := phpBlock{codeStart: start}
+	block := phpBlock{start: start, codeStart: start}
 	switch {
 	case strings.HasPrefix(text[start:], "<?="):
 		// The tag itself is the output statement.
@@ -135,9 +149,15 @@ func (b *phpBlock) statementEnd(off int) int {
 // literals returns the values of the string literals that start before the
 // offset.
 func (b *phpBlock) literals(before int) []string {
+	return b.literalsIn(0, before)
+}
+
+// literalsIn returns the values of the string literals that start between two
+// offsets, the second not included.
+func (b *phpBlock) literalsIn(from, to int) []string {
 	var out []string
 	for _, p := range b.pieces {
-		if p.kind == pieceLiteral && p.start < before {
+		if p.kind == pieceLiteral && p.start >= from && p.start < to {
 			out = append(out, p.text)
 		}
 	}
@@ -151,6 +171,7 @@ type phpLexer struct {
 	i      int
 	pieces []piece
 	broken bool
+	parts  []part // of the string with variables that was read last
 }
 
 // add records a piece that ends at the current offset.
@@ -163,7 +184,7 @@ func (l *phpLexer) add(kind pieceKind, start int, text string) {
 // Brackets and semicolons of nested code are not recorded, since they belong
 // to no statement of the block.
 func (l *phpLexer) code(nested bool) {
-	depth := 0
+	depth, function := 0, -1 // function is the depth of one without its body yet
 	for l.i < len(l.text) && !l.broken {
 		start, rest := l.i, l.text[l.i:]
 		switch c := rest[0]; {
@@ -185,24 +206,28 @@ func (l *phpLexer) code(nested bool) {
 		case c == '\'':
 			l.i++
 			text := l.singleQuoted()
-			l.add(pieceLiteral, start, text)
+			l.addString(start, text, []part{{text: text}})
 		case c == '"':
 			l.i++
 			text := l.interpolated('"', "")
-			l.add(pieceLiteral, start, text)
+			l.addString(start, text, l.parts)
 		case c == '`':
 			l.i++
 			l.interpolated('`', "")
 			l.add(pieceShell, start, "")
 		case strings.HasPrefix(rest, "<<<"):
 			text := l.heredoc()
-			l.add(pieceLiteral, start, text)
+			l.addString(start, text, l.parts)
 		case c == '(' || c == '[' || c == '{':
 			l.i++
-			depth++
 			if !nested {
 				l.add(pieceOpen, start, "")
+				if c == '{' && depth == function {
+					l.pieces[len(l.pieces)-1].function = true
+					function = -1
+				}
 			}
+			depth++
 		case c == ')' || c == ']' || c == '}':
 			l.i++
 			if nested && c == '}' && depth == 0 {
@@ -215,6 +240,16 @@ func (l *phpLexer) code(nested bool) {
 		case c == ';' && !nested:
 			l.i++
 			l.add(pieceSemicolon, start, "")
+			if depth == function {
+				function = -1 // declared without a body, or imported
+			}
+		case isWordByte(c):
+			for l.i < len(l.text) && isWordByte(l.text[l.i]) {
+				l.i++
+			}
+			if strings.EqualFold(l.text[start:l.i], "function") && strings.IndexByte("$>:", l.text[start-1]) < 0 {
+				function = depth
+			}
 		default:
 			l.i++
 		}
@@ -222,6 +257,12 @@ func (l *phpLexer) code(nested bool) {
 	if nested {
 		l.broken = true
 	}
+}
+
+// addString records a string literal that ends at the current offset.
+func (l *phpLexer) addString(start int, text string, parts []part) {
+	l.add(pieceLiteral, start, text)
+	l.pieces[len(l.pieces)-1].parts = parts
 }
 
 // lineComment moves to the end of a `//` or `#` comment: the end of the line
@@ -259,10 +300,23 @@ func (l *phpLexer) singleQuoted() string {
 // returns the text around them. It ends at the quote or, for a heredoc, whose
 // quote is 0, at the label. Code inside `{$...}` and `${...}` is read as
 // code, because it may contain quotes; its literals are recorded on their
-// own. A variable without braces is left in the text, which can only make
-// the answer more careful.
+// own. A variable without braces is left in the text that is returned, which
+// can only make an answer more careful; l.parts has it apart.
 func (l *phpLexer) interpolated(quote byte, label string) string {
-	var out strings.Builder
+	var out, plain strings.Builder
+	var parts []part
+	value := func(start int) {
+		parts = append(parts, part{text: plain.String()}, part{value: true, start: start, end: l.i})
+		plain.Reset()
+	}
+	defer func() {
+		text := plain.String()
+		if quote == 0 {
+			// The line break before the label is not part of a heredoc.
+			text = strings.TrimSuffix(strings.TrimSuffix(text, "\n"), "\r")
+		}
+		l.parts = append(parts, part{text: text})
+	}()
 	for l.i < len(l.text) && !l.broken {
 		if quote == 0 && l.closesHeredoc(label) {
 			return strings.TrimSuffix(strings.TrimSuffix(out.String(), "\n"), "\r")
@@ -273,20 +327,56 @@ func (l *phpLexer) interpolated(quote byte, label string) string {
 			l.i++
 			return out.String()
 		case c == '\\':
-			out.WriteString(l.escape(quote))
+			text := l.escape(quote)
+			out.WriteString(text)
+			plain.WriteString(text)
 		case strings.HasPrefix(rest, "{$"):
+			start := l.i
 			l.i++
 			l.code(true)
+			value(start)
 		case strings.HasPrefix(rest, "${"):
+			start := l.i
 			l.i += 2
 			l.code(true)
+			value(start)
+		case c == '$' && len(rest) > 1 && isWordByte(rest[1]) && !isDigit(rest[1]):
+			start := l.i
+			l.i += variableLength(rest)
+			out.WriteString(l.text[start:l.i])
+			value(start)
 		default:
 			out.WriteByte(c)
+			plain.WriteByte(c)
 			l.i++
 		}
 	}
 	l.broken = true
 	return ""
+}
+
+// variableLength returns the length of the variable without braces that text
+// starts with: a name and at most one key or property.
+func variableLength(text string) int {
+	word := func(i int) int {
+		for i < len(text) && isWordByte(text[i]) {
+			i++
+		}
+		return i
+	}
+	n := word(1)
+	if n < len(text) && text[n] == '[' {
+		if end := strings.IndexAny(text[n:], "]\n"); end > 0 && text[n+end] == ']' {
+			return n + end + 1
+		}
+		return n
+	}
+	for _, arrow := range []string{"->", "?->"} {
+		if after := n + len(arrow); strings.HasPrefix(text[n:], arrow) && after < len(text) && isWordByte(text[after]) && !isDigit(text[after]) {
+			return word(after)
+		}
+	}
+	return n
 }
 
 // escape reads an escape sequence of a string with variables and returns
@@ -345,6 +435,7 @@ func (l *phpLexer) number(base, max int, literal string) string {
 // heredoc reads a heredoc or a nowdoc from its `<<<` and returns its text.
 // Anything else after `<<<` is not PHP, and the block is not read further.
 func (l *phpLexer) heredoc() string {
+	l.parts = nil
 	l.i += len("<<<")
 	for l.i < len(l.text) && (l.text[l.i] == ' ' || l.text[l.i] == '\t') {
 		l.i++
@@ -381,7 +472,9 @@ func (l *phpLexer) heredoc() string {
 	for ; l.i < len(l.text); l.i++ {
 		end := l.i
 		if l.closesHeredoc(label) {
-			return strings.TrimSuffix(strings.TrimSuffix(l.text[body:end], "\n"), "\r")
+			text := strings.TrimSuffix(strings.TrimSuffix(l.text[body:end], "\n"), "\r")
+			l.parts = []part{{text: text}}
+			return text
 		}
 	}
 	l.broken = true
@@ -413,6 +506,11 @@ func (l *phpLexer) closesHeredoc(label string) bool {
 // JavaScript have the same bytes and `$`.
 func isWordByte(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c >= 0x80
+}
+
+// isDigit reports whether c is a decimal digit.
+func isDigit(c byte) bool {
+	return c >= '0' && c <= '9'
 }
 
 // hasPrefixFold reports whether s starts with prefix, in any case.
