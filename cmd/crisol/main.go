@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/santyxswc/crisol/internal/bench"
-	"github.com/santyxswc/crisol/internal/llm"
 	"github.com/santyxswc/crisol/internal/patch"
 	"github.com/santyxswc/crisol/internal/pipeline"
 	"github.com/santyxswc/crisol/internal/report"
@@ -80,6 +79,8 @@ func runCheck(args []string) int {
 	rounds := fs.Int("rounds", 2, "repair rounds")
 	jobs := fs.Int("jobs", 4, "functions tested at the same time; each one uses a container of 512 MB")
 	fragmentsInBody := fs.Bool("fragments-in-body", false, "supone que los archivos que no empiezan la página se incluyen en el texto de la página, y que ahí se llama a las funciones que escriben")
+	cacheDir := fs.String("cache", "", "directorio donde se guardan las respuestas del modelo (vacío: sin caché)")
+	offline := fs.Bool("offline", false, "no llamar al modelo: usar solo las respuestas guardadas (requiere -cache)")
 
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -134,15 +135,13 @@ func runCheck(args []string) int {
 	}
 
 	// Create model if not disabled
-	var model llm.Chatter
+	var model openedModel
 	if !*noModel {
-		client, err := llm.FromEnv()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "model configuration error: %v\n", err)
-			fmt.Fprintln(os.Stderr, "Set CRISOL_LLM_BASE_URL and CRISOL_LLM_MODEL environment variables, or use -no-model")
+		if model, err = openModel(*cacheDir, *offline); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			fmt.Fprintln(os.Stderr, "Use -no-model to run without a model")
 			return 2
 		}
-		model = client
 	}
 
 	// Run pipeline
@@ -151,7 +150,7 @@ func runCheck(args []string) int {
 		Root:    projectDir,
 		Scanner: scanner,
 		Runner:  runner,
-		Model:   model,
+		Model:   model.chatter,
 		OutDir:  *outDir,
 		Max:     *max,
 		All:     *all,
@@ -204,6 +203,8 @@ func runCheck(args []string) int {
 	}
 
 	brokenCount := printSummary(os.Stdout, result, projectDir, reportPath)
+	model.printUse(os.Stdout)
+
 	fmt.Println(defenceLine(summary))
 	fmt.Printf("Informe para compartir: %s\n", htmlPath)
 

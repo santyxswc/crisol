@@ -1019,7 +1019,8 @@ func attemptRepair(
 			Previous: previousSource,
 			Failure:  failure,
 		}
-		fixedSource, err := propose.Fix(ctx, cfg.Model, fixInput)
+		// Two rounds may ask the same words: each one wants its own answer.
+		fixedSource, err := propose.Fix(llm.WithAttempt(ctx, round-1), cfg.Model, fixInput)
 		if err != nil {
 			failure = fmt.Sprintf("model fix error: %v", err)
 			continue

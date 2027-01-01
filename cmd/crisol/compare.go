@@ -28,6 +28,8 @@ func runCompare(args []string, w io.Writer, model llm.Chatter) int {
 	fs.SetOutput(io.Discard)
 	factsPath := fs.String("facts", "", "ruta del archivo facts.json (obligatorio)")
 	outDir := fs.String("out", "", "directorio donde escribir comparacion.md y comparacion.json")
+	cacheDir := fs.String("cache", "", "directorio donde se guardan las respuestas del modelo (vacío: sin caché)")
+	offline := fs.Bool("offline", false, "no llamar al modelo: usar solo las respuestas guardadas (requiere -cache)")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			fs.SetOutput(w)
@@ -53,17 +55,13 @@ func runCompare(args []string, w io.Writer, model llm.Chatter) int {
 		return 2
 	}
 
-	var client *llm.Client
-	var modelName string
+	opened := openedModel{chatter: model}
 	if model == nil {
-		c, err := llm.FromEnv()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "model configuration error: %v\n", err)
-			fmt.Fprintln(os.Stderr, "Set CRISOL_LLM_BASE_URL and CRISOL_LLM_MODEL environment variables")
+		var err error
+		if opened, err = openModel(*cacheDir, *offline); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			return 2
 		}
-		client = c
-		modelName = c.Model
 	}
 
 	store, err := facts.Load(*factsPath)
@@ -91,13 +89,7 @@ func runCompare(args []string, w io.Writer, model llm.Chatter) int {
 			errors = append(errors, f.Function)
 			continue
 		}
-		var chatter llm.Chatter
-		if model != nil {
-			chatter = model
-		} else {
-			chatter = client
-		}
-		a, err := compare.Ask(ctx, chatter, f.Function, source, f.Param)
+		a, err := compare.Ask(ctx, opened.chatter, f.Function, source, f.Param)
 		if err != nil {
 			fmt.Fprintf(w, "Se omitió %s: el modelo no dio una respuesta válida: %v\n", f.Function, err)
 			errors = append(errors, f.Function)
@@ -105,9 +97,10 @@ func runCompare(args []string, w io.Writer, model llm.Chatter) int {
 		}
 		answers[compare.Key(f)] = a
 	}
+	opened.printUse(w)
 
 	rep := compare.Compare(store.Facts, answers)
-	rep.Model = modelName
+	rep.Model = opened.name
 	rep.Errors = errors
 
 	dir := *outDir
