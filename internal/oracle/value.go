@@ -11,20 +11,20 @@ import (
 	"strings"
 )
 
-// plainName matches a name or a number, or several joined by dots and hyphens.
-// As a value it calls nothing: at worst it is the name of something that does
-// not exist.
-var plainName = regexp.MustCompile(`^[\w$]+(?:[.-][\w$]+)*$`)
+// plainWords matches names and numbers with blanks and plain signs around
+// them. Code made only of that calls nothing: a call needs parentheses, a
+// template or an object with a method in it, and a change needs an equals sign.
+// It has no quotes, slashes or angle brackets either, which could take in the
+// code that follows. At worst the script does not run.
+var plainWords = regexp.MustCompile(`^[\w$\s.,+*%-]*$`)
 
 // maxDepth is how many arrays and objects a value may have one inside another.
 const maxDepth = 200
 
 // inertValue reports whether s, written where a script expects a value, can
-// run nothing: it is one literal value, a plain name, or nothing at all, which
-// leaves a script that does not run.
+// run nothing: it is one literal value, or plain words, or nothing at all.
 func inertValue(s string) bool {
-	s = strings.Trim(s, blanks)
-	return s == "" || plainName.MatchString(s) || literalValue(s)
+	return plainWords.MatchString(s) || literalValue(s)
 }
 
 // literalValue reports whether s is exactly one literal JavaScript value,
