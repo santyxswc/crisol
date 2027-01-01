@@ -62,7 +62,7 @@ func confirmPrompt(in DescribeInput) string {
 
 %s
 %s
-Say why its author wrote it. Whether it works is not the question.
+Say why its author wrote it. Whether it works is not the question. The code says more than the comment: when it escapes, strips tags or removes what it takes for dangerous, that is why it was written, whatever else it does.
 
 Answer with one JSON object and nothing else, with these keys:
 - "why": one of "safe", "format", "convert", "check", "other"

@@ -119,14 +119,14 @@ The result is used in this statement:%s
 
 %s%s
 
-Say what the author of the function meant it for. Do not judge whether it works: that is tested separately, by running the function on attack strings, and your opinion on that is not used. A function that tries to clean text and fails is still an escaper.
+Say what the author of the function meant it for. Do not judge whether it works: that is tested separately, by running the function on attack strings, and your opinion on that is not used. A function that tries to clean text and fails is still an escaper. The code says more than the comment: a function that calls htmlspecialchars or strip_tags, that replaces < or quotes by entities, or that keeps only a list of allowed characters is a defence even when its comment only speaks of a format or a length.
 
 Answer with one JSON object and nothing else, with these keys:
 - "class": what the function is meant to do with that argument. One of:
   "html-escaper": make text safe to write into an HTML page, by escaping, stripping tags or filtering markup, whether or not it succeeds.
   "js-escaper": make text safe inside JavaScript.
   "sql-escaper", "shell-escaper", "path-check", "url-check": the same for a SQL query, a shell command, a file path, a URL.
-  "number": turn the value into a number.
+  "number": turn the value into a number, also when it is then written with decimals.
   "none": the function has another purpose, such as formatting, translating, looking something up, cutting a part out of a name or building a URL or a tag. It is not a defence. Also checking or repairing an encoding, turning HTML into plain text for a mail or a text box, decoding entities, replacing links, shortcodes or smileys, adding line breaks, preparing a date format, building an element id or a CSS class.
   "insufficient": the code shown does not let you tell what the function is for or how to call it.
 - "call": a PHP expression that calls the function on the variable $x, for example `+"`%s($x)`"+`. The argument at the position of the untrusted value must be exactly $x, and $x must not appear anywhere else in the call. Give the other arguments the values that the statement above uses, or plain defaults. Write every other argument as a literal or a constant built into PHP: no variable or constant of the program exists where the call is run.
