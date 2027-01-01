@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -226,6 +227,7 @@ func sanitizeDescription(d descriptionJSON, function string, param int) Descript
 				}
 			}
 		}
+		call = staticForm(call, callFunctionName)
 		if function != "" && !strings.Contains(strings.ToLower(call), strings.ToLower(callFunctionName)) {
 			return Description{
 				Class:  "insufficient",
@@ -245,6 +247,24 @@ func sanitizeDescription(d descriptionJSON, function string, param int) Descript
 		Call:   call,
 		Reason: reason,
 	}
+}
+
+// staticForm writes a call that starts on a new object, as in
+// "(new Short())->method($x)", in the form that the bench takes,
+// "Short::method($x)": the bench makes the object itself when the method needs
+// one. A constructor with arguments is left as it is, and so is any other call.
+func staticForm(call, function string) string {
+	class, method, ok := strings.Cut(function, "::")
+	if !ok {
+		return call
+	}
+	onNew := regexp.MustCompile(`(?i)^\(\s*new\s+\\?(?:\w+\\)*` + regexp.QuoteMeta(class) +
+		`\s*(?:\(\s*\)\s*)?\)\s*->\s*` + regexp.QuoteMeta(method) + `\s*\(`)
+	loc := onNew.FindStringIndex(call)
+	if loc == nil {
+		return call
+	}
+	return function + "(" + call[loc[1]:]
 }
 
 // validateCallArg checks that the argument at the parameter position is exactly $x
