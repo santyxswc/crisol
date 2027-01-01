@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -87,7 +88,31 @@ func Index(root string) (*Idx, error) {
 	if err != nil {
 		return nil, err
 	}
+	for name, list := range idx.decls {
+		idx.decls[name] = withoutTests(root, list)
+	}
 	return idx, nil
+}
+
+// withoutTests leaves out the declarations in the tests of the project when
+// the same function is also declared outside them: a stand-in written for a
+// test does not make the real one ambiguous.
+func withoutTests(root string, list []Decl) []Decl {
+	var real []Decl
+	for _, d := range list {
+		rel, err := filepath.Rel(root, d.Path)
+		if err != nil {
+			rel = d.Path
+		}
+		parts := strings.Split(strings.ToLower(filepath.ToSlash(filepath.Dir(rel))), "/")
+		if !slices.Contains(parts, "test") && !slices.Contains(parts, "tests") {
+			real = append(real, d)
+		}
+	}
+	if len(real) == 0 {
+		return list
+	}
+	return real
 }
 
 // indexFile parses a single PHP file and returns top-level function declarations
