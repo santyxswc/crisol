@@ -76,6 +76,10 @@ func Purpose(o Outcome) PurposeResult {
 			return PurposeResult{Purpose: "holds"}
 		}
 		if !body.Resists {
+			// One that only escapes quotes does its work in an attribute.
+			if attrD.Resists && attrS.Resists {
+				return PurposeResult{Purpose: "partial", Verdict: body}
+			}
 			return PurposeResult{Purpose: "fails", Verdict: body}
 		}
 		// body resists, at least one attribute broken

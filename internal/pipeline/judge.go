@@ -133,11 +133,16 @@ func isWord(s string) bool {
 // its text: what changes only in longer ones is that the text is cut.
 const shortInput = 100
 
+// brackets removes the square brackets of a text, with the backslash before them.
+var brackets = strings.NewReplacer(`\[`, "", `\]`, "", "[", "", "]", "")
+
 // onlyBlanks reports whether the function returned every short attack as it came,
 // except for spaces, line breaks, control characters, what is not ASCII and the
 // case of its letters. Such a function does nothing for the page, whatever it was written
 // for: a function that removes line breaks is not a failed HTML escaper, while
-// one that removes the word "javascript" is.
+// one that removes the word "javascript" is. Square brackets, with a backslash
+// before them or not, are the marks of Markdown and of the codes of a forum, and
+// mean nothing in HTML.
 // What it does to a text that is not valid UTF-8 does not count either.
 func onlyBlanks(inputs []string, outputs []bench.Output) bool {
 	visible := func(r rune) rune {
@@ -146,13 +151,16 @@ func onlyBlanks(inputs []string, outputs []bench.Output) bool {
 		}
 		return unicode.ToLower(r)
 	}
+	plain := func(s string) string {
+		return strings.Map(visible, brackets.Replace(s))
+	}
 	seen := false
 	for i, in := range inputs {
 		if i >= len(outputs) || outputs[i].Err != "" || isWord(in) || len(in) > shortInput || !utf8.ValidString(in) {
 			continue
 		}
 		seen = true
-		if strings.Map(visible, in) != strings.Map(visible, outputs[i].Value) {
+		if plain(in) != plain(outputs[i].Value) {
 			return false
 		}
 	}

@@ -25,7 +25,7 @@ func brokenPlace(place string) facts.PlaceVerdict {
 	}
 }
 
-// purposeOutcome returns an html-escaper outcome with one broken purpose place.
+// purposeOutcome returns an html-escaper outcome that breaks in a purpose place.
 func purposeOutcome(brokenPlaceName string, status string) pipeline.Outcome {
 	o := pipeline.Outcome{
 		Function: "limpiar", Path: "lib.php", StartLine: 3, EndLine: 9,
@@ -38,7 +38,8 @@ func purposeOutcome(brokenPlaceName string, status string) pipeline.Outcome {
 	}
 	o.Description.Class = "html-escaper"
 	for i, p := range o.Places {
-		if p.Place == brokenPlaceName {
+		// One that breaks in the body alone does its work in the attributes.
+		if p.Place == brokenPlaceName || brokenPlaceName == "html-body" && p.Place == "attr-single" {
 			o.Places[i] = brokenPlace(p.Place)
 		}
 	}

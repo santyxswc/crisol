@@ -256,7 +256,7 @@ func defenceLine(s pipeline.Summary) string {
 // broken functions.
 func printSummary(w io.Writer, result pipeline.Result, projectDir, reportPath string) int {
 	// Count outcomes (matching report logic)
-	var resistCount, brokenCount, fixCount, notRunCount, unplacedCount int
+	var resistCount, brokenCount, notRunCount, unplacedCount int
 	var notDefenceCount, stateCount int
 	for _, o := range result.Outcomes {
 		switch o.Status {
@@ -264,9 +264,6 @@ func printSummary(w io.Writer, result pipeline.Result, projectDir, reportPath st
 			resistCount++
 		case "broken":
 			brokenCount++
-			if o.Fix != nil && o.Fix.Accepted {
-				fixCount++
-			}
 		case pipeline.StatusNeedsState:
 			stateCount++
 		case "not-a-defence":
@@ -285,7 +282,7 @@ func printSummary(w io.Writer, result pipeline.Result, projectDir, reportPath st
 	// Print summary with correct singular/plural
 	fmt.Fprintf(w, "Proyecto: %s\n", projectName)
 	fmt.Fprintf(w, "El analizador levantó %d alarmas; tras aplicar las defensas que resisten quedan %d.\n", result.Before, result.After)
-	// Singular/plural for resistCount, brokenCount, fixCount
+	// Singular/plural for resistCount and brokenCount
 	resistStr := "resisten"
 	if resistCount == 1 {
 		resistStr = "resiste"
@@ -294,12 +291,8 @@ func printSummary(w io.Writer, result pipeline.Result, projectDir, reportPath st
 	if brokenCount == 1 {
 		brokenStr = "está rota"
 	}
-	fixStr := "tienen un arreglo"
-	if fixCount == 1 {
-		fixStr = "tiene un arreglo"
-	}
-	fmt.Fprintf(w, "Se probaron %d funciones: %d %s, %d %s y %d %s que pasó las mismas pruebas.\n",
-		len(result.Outcomes), resistCount, resistStr, brokenCount, brokenStr, fixCount, fixStr)
+	fmt.Fprintf(w, "Se revisaron %d funciones: %d %s donde se usan y %d %s.\n",
+		len(result.Outcomes), resistCount, resistStr, brokenCount, brokenStr)
 	if unplacedCount == 1 {
 		fmt.Fprintf(w, "De 1 función no se pudo determinar dónde se escribe su resultado.\n")
 	} else if unplacedCount > 1 {

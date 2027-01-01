@@ -173,6 +173,20 @@ func TestFixFirstRoundPrompt(t *testing.T) {
 				}
 			},
 		},
+		{
+			name: "without a statement the place is named, with every place to hold",
+			in:   FixInput{Function: "clean_input", Source: "src", Place: "attr-single", Places: []string{"<b>...</b>", "<i title='...'>"}},
+			check: func(t *testing.T, prompt string) {
+				if strings.Contains(prompt, "this statement") {
+					t.Error("prompt speaks of a statement that it does not have")
+				}
+				for _, want := range []string{"in this place of a page: attr-single.", "    <b>...</b>\n    <i title='...'>\n"} {
+					if !strings.Contains(prompt, want) {
+						t.Errorf("prompt does not contain %q", want)
+					}
+				}
+			},
+		},
 	}
 
 	for _, tt := range tests {

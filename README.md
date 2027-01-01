@@ -52,11 +52,11 @@ de sink-php. Esto es lo que Crisol dice de ella:
 ```
 Proyecto: tienda
 El analizador levantó 8 alarmas; tras aplicar las defensas que resisten quedan 4.
-Se probaron 6 funciones: 4 resisten, 1 está rota y 1 tiene un arreglo que pasó las mismas pruebas.
+Se revisaron 6 funciones: 4 resisten donde se usan y 1 está rota.
 1 función no fue escrita como defensa.
 Todas las funciones se pudieron probar.
 4 alarmas silenciadas, cada una revisada en su lugar.
-Defensas puestas a prueba: 5 (cumplen 2, a medias 2, no cumplen 0, escritas para otra cosa 1); con arreglo comprobado: 1.
+Defensas puestas a prueba: 5 (cumplen 2, a medias 2, no cumplen 0, escritas para otra cosa 1); con arreglo comprobado: 2.
 ```
 
 | Función | Qué encontró Crisol |
@@ -64,7 +64,7 @@ Defensas puestas a prueba: 5 (cumplen 2, a medias 2, no cumplen 0, escritas para
 | `esc` | Resiste 24 431 entradas en el cuerpo y en atributos entre comillas. Sus dos alarmas dejan de salir. |
 | `etiqueta` | El dato entra por el segundo parámetro y pasa por otras dos funciones del proyecto. Resiste. |
 | `Texto::nombreArchivo` | Método estático que solo deja pasar letras, números, punto y guiones. Resiste en los nueve lugares, incluido un atributo sin comillas. |
-| `Texto::atributo` | Resiste donde se usa hoy, pero no entre comillas simples. No se escribe regla y su alarma se mantiene. |
+| `Texto::atributo` | Resiste donde se usa hoy, pero no entre comillas simples. No se escribe regla y su alarma se mantiene. Se propone un arreglo para que también resista ahí. |
 | `limpiar` | Rota: `'><svg onload=alert(1)>` se sale de un atributo entre comillas simples. Se propone un arreglo que pasó la misma batería, con la lista de textos normales que cambiarían. |
 | `extension` | No es una defensa. No se concluye nada y su alarma se mantiene. |
 
@@ -94,7 +94,7 @@ Opciones de `crisol check`:
 | `-sink-php` | Ruta del binario de sink-php. |
 | `-image` | Imagen de PHP para el banco de pruebas (por defecto `php:8.2-cli`). |
 | `-out` | Carpeta de resultados (por defecto `.crisol`). |
-| `-repair` | Propone arreglos para las funciones rotas. |
+| `-repair` | Propone arreglos para las defensas que se rompen donde se usan o que no cumplen del todo su propósito. |
 | `-rounds` | Intentos de arreglo por función (por defecto 2). |
 | `-jobs` | Funciones que se prueban a la vez (por defecto 4). Cada una usa un contenedor de 512 MB. El resultado no depende de este número. |
 | `-max` | Límite de funciones a probar. Con `-all` se reparte entre las que tienen alarmas y las demás, empezando por las que más se usan. |
