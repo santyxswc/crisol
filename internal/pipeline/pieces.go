@@ -149,7 +149,15 @@ func (s *subject) add(piece missingPiece, idx *deps.Idx) *halt {
 		class := piece.class[strings.LastIndex(piece.class, `\`)+1:]
 		if s.wrapped && strings.EqualFold(class, s.class) {
 			name = s.class + "::" + piece.name
-			if decl, err := idx.FindStaticMethod(s.class, piece.name); err == nil {
+			if s.object {
+				// Both static and non-static methods of the class may be
+				// added. The index keeps only the static flag, so the copy
+				// of a private or protected method is made public.
+				decls := idx.FindMethods(s.class, piece.name)
+				if len(decls) == 1 {
+					source = decorateMethod(decls[0])
+				}
+			} else if decl, err := idx.FindStaticMethod(s.class, piece.name); err == nil {
 				source = decl.Source
 			}
 		}
@@ -184,6 +192,28 @@ func (s *subject) add(piece missingPiece, idx *deps.Idx) *halt {
 	return nil
 }
 
+// objectCall translates the call of the description for a non-static method:
+// a leading "Short::method(" becomes "(new Short)->method(".
+func objectCall(call, class string) string {
+	re := regexp.MustCompile(`((?:[A-Za-z_]\w*\\)*)` + regexp.QuoteMeta(class) + `::`)
+	loc := re.FindStringSubmatchIndex(call)
+	if loc == nil {
+		return call
+	}
+	return call[:loc[0]] + "(new " + class + ")->" + call[loc[1]:]
+}
+
+// decorateMethod returns the source of a method declaration with a visibility
+// that the test can call and its real static flag; the index does not keep the
+// original visibility, so the copy of the method is made public.
+func decorateMethod(decl deps.MethodDecl) string {
+	modifier := "public"
+	if decl.Static {
+		modifier += " static"
+	}
+	return modifier + " " + decl.Source
+}
+
 // runWithPieces runs the call of the subject on the inputs. While an output
 // says that a piece is missing and the project has it, the piece is added to
 // the subject and the run repeated, so that the result returned lacks
@@ -196,6 +226,9 @@ func runWithPieces(
 	call string,
 	inputs []string,
 ) (bench.Result, *halt, error) {
+	if subj.object {
+		call = objectCall(call, subj.class)
+	}
 	for {
 		result, err := cfg.Runner.Run(ctx, bench.Job{
 			Prelude: subj.prelude,

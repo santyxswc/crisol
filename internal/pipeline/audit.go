@@ -37,7 +37,7 @@ var auditSkipDirs = map[string]bool{
 	"cache":        true,
 }
 
-// auditCandidates takes the functions and the static methods of the project
+// auditCandidates takes the functions and the methods of the project
 // that look like defences although no alarm names them: they call a sanitizer
 // (or cast to int or float), they return a value, and they are short. The ones
 // that look most like an escaper of HTML come first. The ones already in
@@ -86,9 +86,6 @@ func auditCandidates(root string, idx *deps.Idx, known []engine.Candidate) []eng
 		add(f.Name, f.Decl.Path, f.Decl.Source, f.Decl.StartLine, f.Decl.EndLine)
 	}
 	for _, m := range methods {
-		if !m.Static {
-			continue
-		}
 		add(m.Class+"::"+m.Method, m.Path, m.Source, m.StartLine, m.EndLine)
 	}
 

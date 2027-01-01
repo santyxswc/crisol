@@ -90,6 +90,7 @@ type Outcome struct {
 	State        []StateRead          // values of the program that it reads, when the status is needs-state
 	Rule         bool                 // whether a rule was written for this outcome
 	Audited      bool                 // no alarm goes through it; only its purpose is judged
+	ObjectMethod bool                 // whether the subject is a non-static method run on a new object
 	NoRule       string               // missing places preventing rule creation
 	Withdrawn    string               // reason a previously written rule was withdrawn
 	Untouched    bool                 // it returned every attack as it came, except for blanks: it does nothing for a page
@@ -263,6 +264,7 @@ type subject struct {
 	originalSrc string   // unwrapped original source
 	callName    string   // name used in Call field (same as name)
 	wrapped     bool     // whether code is a wrapped class
+	object      bool     // whether the method is non-static and runs on a new object
 	class       string   // short name of the class of a method
 	prelude     string   // code of the project functions that the code calls
 	methods     []string // methods of the class added to the wrapped code
@@ -371,6 +373,7 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 		Added:        subj.added,
 		Rule:         ruleWritten,
 		Audited:      audited,
+		ObjectMethod: subj.object,
 		NoRule:       noRule,
 		DeclConflict: declConflict,
 		Untouched:    onlyBlanks(attack.Battery(), result.Outputs),
@@ -423,11 +426,25 @@ func resolveSubject(ctx context.Context, cfg Config, cand engine.Candidate, para
 			shortClassName = fullClassName[idx+1:]
 		}
 		if !isStaticMethod(source) {
-			o := newOutcome(cand, param, findings)
-			o.Status = "not-run"
-			o.Reason = "the method is not static; testing it would require an object"
-			o.ReasonCode = "method"
-			return subject{}, &o
+			if isAbstractMethod(source) {
+				o := newOutcome(cand, param, findings)
+				o.Status = "not-run"
+				o.Reason = "the method is abstract or has no body"
+				o.ReasonCode = "method"
+				return subject{}, &o
+			}
+			wrappedSource := wrapMethodInClass(shortClassName, methodName, source)
+			callName := shortClassName + "::" + methodName
+			return subject{
+				name:        callName,
+				code:        wrappedSource,
+				method:      true,
+				originalSrc: source,
+				callName:    callName,
+				wrapped:     true,
+				object:      true,
+				class:       shortClassName,
+			}, nil
 		}
 		wrappedSource := wrapMethodInClass(shortClassName, methodName, source)
 		callName := shortClassName + "::" + methodName
@@ -652,7 +669,7 @@ func recordFactAndRule(
 
 	// Check for multiple declarations with different bodies before writing a rule.
 	declConflict := checkDeclarationConflict(cand, subj, depIdx)
-	ruleWritten := fact.Holds() && desc.Class != ClassUntold && desc.Class != "none" && desc.Class != "insufficient" && declConflict == ""
+	ruleWritten := fact.Holds() && desc.Class != ClassUntold && desc.Class != "none" && desc.Class != "insufficient" && declConflict == "" && !subj.object
 	var noRule string
 	if statusOf(placeVerdicts) == "resists" && !ruleWritten && declConflict == "" {
 		requiredPlaces := map[string]bool{"html-body": true, "attr-double": true, "attr-single": true}
@@ -1190,9 +1207,42 @@ func isStaticMethod(source string) bool {
 	return false
 }
 
-// wrapMethodInClass wraps a method source in a minimal class definition.
+// wrapMethodInClass wraps a method source in a minimal class definition. The
+// copy that is run keeps the method non-static when it was non-static, and a
+// private or protected method is made public so that the test can call it.
 func wrapMethodInClass(className, methodName, methodSource string) string {
-	return fmt.Sprintf("class %s {\n%s\n}", className, methodSource)
+	return fmt.Sprintf("class %s {\n%s\n}", className, publicizeMethod(methodSource))
+}
+
+// publicizeMethod returns a copy of a method declaration whose visibility is
+// public; a static method stays static and the rest of the text is untouched.
+func publicizeMethod(source string) string {
+	parenIdx := strings.Index(source, "(")
+	if parenIdx < 0 {
+		return source
+	}
+	fields := strings.Fields(source[:parenIdx])
+	for i, w := range fields {
+		if strings.EqualFold(w, "private") || strings.EqualFold(w, "protected") {
+			fields[i] = "public"
+		}
+	}
+	return strings.Join(fields, " ") + source[parenIdx:]
+}
+
+// isAbstractMethod tells whether a method declaration is abstract or has no
+// body, so that no object of it can be made to run it.
+func isAbstractMethod(source string) bool {
+	parenIdx := strings.Index(source, "(")
+	if parenIdx < 0 {
+		return true
+	}
+	for _, w := range strings.Fields(source[:parenIdx]) {
+		if strings.EqualFold(w, "abstract") {
+			return true
+		}
+	}
+	return !strings.Contains(source, "{")
 }
 
 // firstError returns the first non-empty error from benchmark outputs.

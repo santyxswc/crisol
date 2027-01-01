@@ -82,7 +82,7 @@ class Util {
 			want: []string{"Util::limpiar"},
 		},
 		{
-			name: "non-static method is left out",
+			name: "method that needs an object is selected",
 			files: map[string]string{"lib.php": `<?php
 class Util {
     public function limpiar($x) {
@@ -90,7 +90,7 @@ class Util {
     }
 }
 `},
-			wantNot: []string{"Util::limpiar"},
+			want: []string{"Util::limpiar"},
 		},
 		{
 			name: "function without parameters is left out",
