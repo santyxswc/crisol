@@ -40,6 +40,10 @@ require __DIR__ . '/lib/limpiar.php';
     <input type='text' name='atributo' value='<?= atributo_texto($_GET['x'] ?? '') ?>'>
     <input type='text' name='marcas' value='<?= quitar_marcas($_GET['x'] ?? '') ?>'>
     <input type='text' name='normalizado' value='<?= normalizar_comillas($_GET['x'] ?? '') ?>'>
+    <button type="button" onclick="avisar('<?= escapar_html($_GET['x'] ?? '') ?>')">Avisar</button>
 </form>
+<script>
+var pedido = <?= escapar_html($_GET['x'] ?? '') ?>;
+</script>
 </body>
 </html>

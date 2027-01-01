@@ -438,10 +438,7 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 			outcome.Doubt = reason
 		}
 	}
-	if !ownQuotes && slices.Contains(places, place.ScriptValue) {
-		// The function returns a text and the project writes it where a whole
-		// value goes. No version of it can be right there and in the page:
-		// what has to change is the use.
+	if WrongUse(outcome) {
 		return outcome
 	}
 	if cfg.Repair && cfg.Model != nil && status == "broken" && len(places) > 0 {

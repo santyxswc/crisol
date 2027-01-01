@@ -15,6 +15,7 @@ import (
 
 	"github.com/santyxswc/crisol/internal/facts"
 	"github.com/santyxswc/crisol/internal/pipeline"
+	"github.com/santyxswc/crisol/internal/propose"
 )
 
 // fixedWhen makes the generated timestamp deterministic in tests.
@@ -345,4 +346,33 @@ func mustRender(t *testing.T, res pipeline.Result) []byte {
 		t.Fatalf("HTML() error: %v", err)
 	}
 	return out
+}
+
+// TestWrongUse checks that a defence that does what it was written for, used
+// where it is no help, is shown with what to write there and without a fix.
+func TestWrongUse(t *testing.T) {
+	t.Parallel()
+	o := pipeline.Outcome{
+		Function: "escapar", Path: "lib.php", StartLine: 1, EndLine: 2, Status: "broken",
+		Description: propose.Description{Class: "html-escaper"},
+		Places: []facts.PlaceVerdict{
+			{Place: "html-body", Resists: true, Inputs: 10},
+			{Place: "attr-double", Resists: true, Inputs: 10},
+			{Place: "attr-single", Resists: true, Inputs: 10},
+			{Place: "handler-single", Inputs: 10, Broken: 1, BrokenBy: "');alert(1);//", Output: "&#039;);alert(1);//", Used: true},
+		},
+		Misplaced: []pipeline.PlacedUse{{Path: "a.php", Line: 7, Place: "handler-single", BrokenBy: "');alert(1);//", Output: "&#039;);alert(1);//"}},
+	}
+	page, err := HTML(pipeline.Result{Outcomes: []pipeline.Outcome{o}}, "tienda", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"se usa donde no sirve", "Lo que hay que cambiar es el uso", "json_encode($dato)",
+		"Defensas usadas donde no sirven", "<td>a.php:7</td>", "&amp;#039;);alert(1);//",
+	} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
 }

@@ -155,6 +155,7 @@ bin/crisol compare -facts .crisol/facts.json examples/tienda
 |---|---|
 | `-facts` | Ruta del archivo `facts.json` que produjo `check` (obligatorio). |
 | `-out` | Directorio de salida; por omisión el del archivo de facts. |
+| `-jobs` | Cuántas preguntas se hacen a la vez (por omisión 4). |
 | `-cache` | Directorio donde se guardan las respuestas del modelo; en una segunda ejecución sobre el mismo código se reutilizan sin llamar al modelo. Con `-offline` no hace falta red ni clave, solo `CRISOL_LLM_MODEL`. |
 
 En la carpeta de resultados de `check` quedan `informe.md`, `facts.json` (lo

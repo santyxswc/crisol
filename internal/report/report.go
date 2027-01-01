@@ -573,6 +573,14 @@ func formatBrokenDefence(o pipeline.Outcome) string {
 		}
 	} else if o.Fix != nil {
 		buf.WriteString(fmt.Sprintf("*Se intentó arreglar (ronda %d) pero no se logró: %s*\n\n", o.Fix.Round, o.Fix.Failure))
+	} else if pipeline.WrongUse(o) {
+		buf.WriteString("**Qué hacer:** lo que hay que cambiar es el uso y no la función. En cada lugar donde se rompe:\n\n")
+		for _, p := range o.Places {
+			if p.Used && !p.Resists && p.Place != "unknown" {
+				fmt.Fprintf(&buf, "- %s: %s.\n", placeLabel(p.Place), pipeline.Advice(p.Place))
+			}
+		}
+		buf.WriteString("\n")
 	} else {
 		buf.WriteString("*No se intentó arreglo (ejecute con -repair para proponer uno).*\n\n")
 	}

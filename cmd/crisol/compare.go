@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 
 	"github.com/santyxswc/crisol/internal/compare"
 	"github.com/santyxswc/crisol/internal/engine"
@@ -31,6 +32,7 @@ func runCompare(args []string, w io.Writer, model llm.Chatter) int {
 	factsPath := fs.String("facts", "", "ruta del archivo facts.json (obligatorio)")
 	outDir := fs.String("out", "", "directorio donde escribir comparacion.md y comparacion.json")
 	cacheDir := fs.String("cache", "", "directorio donde se guardan las respuestas del modelo (vacío: sin caché)")
+	jobs := fs.Int("jobs", 4, "cuántas preguntas se hacen a la vez")
 	offline := fs.Bool("offline", false, "no llamar al modelo: usar solo las respuestas guardadas (requiere -cache)")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -83,30 +85,14 @@ func runCompare(args []string, w io.Writer, model llm.Chatter) int {
 
 	answers := make(map[string]compare.Answer)
 	var errors []string
-	ctx := context.Background()
-	for _, f := range tested {
-		source, err := engine.Source(projectDir, engine.Declared{
-			Path:      f.Path,
-			StartLine: f.StartLine,
-			EndLine:   f.EndLine,
-		})
-		if err != nil {
-			fmt.Fprintf(w, "Se omitió %s: no se pudo leer su código: %v\n", f.Function, err)
+	for i, r := range askAll(context.Background(), opened.chatter, projectDir, tested, *jobs) {
+		f := tested[i]
+		if r.omitted != "" {
+			fmt.Fprintf(w, "Se omitió %s: %s\n", f.Function, r.omitted)
 			errors = append(errors, f.Function)
 			continue
 		}
-		if facts.Stale(f, source) {
-			fmt.Fprintf(w, "Se omitió %s: el código del proyecto cambió desde la ejecución (la huella no coincide).\n", f.Function)
-			errors = append(errors, f.Function)
-			continue
-		}
-		a, err := compare.Ask(ctx, opened.chatter, f.Function, source, f.Param)
-		if err != nil {
-			fmt.Fprintf(w, "Se omitió %s: el modelo no dio una respuesta válida: %v\n", f.Function, err)
-			errors = append(errors, f.Function)
-			continue
-		}
-		answers[compare.Key(f)] = a
+		answers[compare.Key(f)] = r.answer
 	}
 	opened.printUse(w)
 
@@ -141,4 +127,44 @@ func runCompare(args []string, w io.Writer, model llm.Chatter) int {
 	fmt.Fprintf(w, "Falsos seguros: %d (en %d funciones). Falsas alarmas: %d.\n", rep.Total.FalseSafe, rep.FalseSafeFunctions, rep.Total.FalseAlarm)
 	fmt.Fprintf(w, "Informe: %s\nDatos: %s\n", mdPath, jsonPath)
 	return 0
+}
+
+// asked is what the model answered about one fact, or why it was not asked.
+type asked struct {
+	answer  compare.Answer
+	omitted string
+}
+
+// askAll asks the model about every fact, some at a time, and returns the
+// answers in the order of the facts.
+func askAll(ctx context.Context, model llm.Chatter, projectDir string, list []facts.Fact, jobs int) []asked {
+	answers := make([]asked, len(list))
+	slots := make(chan struct{}, max(jobs, 1))
+	var wg sync.WaitGroup
+	for i, f := range list {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			answers[i] = askOne(ctx, model, projectDir, f)
+		})
+	}
+	wg.Wait()
+	return answers
+}
+
+// askOne asks the model about the function of a fact, unless its code is no
+// longer the one that was tested.
+func askOne(ctx context.Context, model llm.Chatter, projectDir string, f facts.Fact) asked {
+	source, err := engine.Source(projectDir, engine.Declared{Path: f.Path, StartLine: f.StartLine, EndLine: f.EndLine})
+	if err != nil {
+		return asked{omitted: fmt.Sprintf("no se pudo leer su código: %v", err)}
+	}
+	if facts.Stale(f, source) {
+		return asked{omitted: "el código del proyecto cambió desde la ejecución (la huella no coincide)."}
+	}
+	a, err := compare.Ask(ctx, model, f.Function, source, f.Param)
+	if err != nil {
+		return asked{omitted: fmt.Sprintf("el modelo no dio una respuesta válida: %v", err)}
+	}
+	return asked{answer: a}
 }

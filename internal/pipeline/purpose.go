@@ -7,6 +7,8 @@
 package pipeline
 
 import (
+	"slices"
+
 	"github.com/santyxswc/crisol/internal/facts"
 	"github.com/santyxswc/crisol/internal/place"
 )
@@ -129,6 +131,20 @@ func Purpose(o Outcome) PurposeResult {
 
 	// any other class
 	return PurposeResult{Purpose: "other"}
+}
+
+// WrongUse reports whether a broken function breaks because of where the
+// project writes its result, so that what has to change is the use and not the
+// function: it does what it was written for, or it returns a text and the
+// project writes it where a whole JavaScript value goes. No version of an
+// escaper of HTML is right in a script too.
+func WrongUse(o Outcome) bool {
+	if o.Status != "broken" {
+		return false
+	}
+	return Purpose(o).Purpose == "holds" || !o.OwnQuotes && slices.ContainsFunc(o.Places, func(v facts.PlaceVerdict) bool {
+		return v.Used && !v.Resists && v.Place == string(place.ScriptValue)
+	})
 }
 
 // brokenUse returns the first known place where the project uses the function
