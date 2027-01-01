@@ -190,6 +190,21 @@ function escape_text($x) {
 `},
 			want: []string{"escape_text", "compose_text"},
 		},
+		{
+			name: "the framework and the libraries inside the project are left out",
+			files: map[string]string{
+				"system/core/Security.php":        "<?php\nclass CI_Security { function clean($x) { return htmlspecialchars($x); } }",
+				"system/helpers/html_helper.php":  "<?php\nfunction escape_helper($x) { return htmlspecialchars($x); }",
+				"inc/Smarty/escape.php":           "<?php\nfunction escape_smarty($x) { return htmlspecialchars($x); }",
+				"application/helpers/my_html.php": "<?php\nfunction escape_own($x) { return htmlspecialchars($x); }",
+			},
+			want: []string{"escape_own"},
+		},
+		{
+			name:  "one that the scanner names with its namespace is known",
+			files: map[string]string{"a.php": "<?php\nnamespace App;\nclass Text { static function escape($x) { return htmlspecialchars($x); } }"},
+			known: []engine.Candidate{{Function: `App\Text::escape`, Declared: engine.Declared{Path: "a.php", StartLine: 3, EndLine: 3}}},
+		},
 	}
 
 	for _, tt := range tests {

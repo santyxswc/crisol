@@ -8,6 +8,7 @@ package pipeline
 
 import (
 	"cmp"
+	pathpkg "path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -29,13 +30,23 @@ var auditSanitizerCalls = regexp.MustCompile(
 // auditNameHint matches the names that people give to sanitizers.
 var auditNameHint = regexp.MustCompile(`(?i)esc|clean|clear|sanit|limpi|filt|purif|safe|segur|quote|strip|encod|xss|valid|html|attr`)
 
-// auditSkipDirs are directories whose files the audit never reads.
+// auditSkipDirs are directories whose files the audit never reads: tests and
+// libraries that many projects carry inside, which are not their own defences.
 var auditSkipDirs = map[string]bool{
 	"vendor":       true,
 	"node_modules": true,
 	"tests":        true,
 	"test":         true,
 	"cache":        true,
+	"ckeditor":     true,
+	"dompdf":       true,
+	"fckeditor":    true,
+	"htmlpurifier": true,
+	"phpexcel":     true,
+	"phpmailer":    true,
+	"smarty":       true,
+	"tcpdf":        true,
+	"third_party":  true,
 }
 
 // auditCandidates takes the functions and the methods of the project
@@ -43,7 +54,8 @@ var auditSkipDirs = map[string]bool{
 // (or cast to int or float), they return a value, and they are short. The ones
 // that look most like an escaper of HTML come first, and of those, the ones that
 // the project calls most. The ones already in
-// known, by name without case and by path, are left out.
+// known, by file and name without case or namespace, are left out, and so is the
+// code of CodeIgniter, which comes inside the projects that use it.
 func auditCandidates(root string, idx *deps.Idx, known []engine.Candidate) []engine.Candidate {
 	type entry struct {
 		candidate engine.Candidate
@@ -52,7 +64,15 @@ func auditCandidates(root string, idx *deps.Idx, known []engine.Candidate) []eng
 	}
 	knownSet := make(map[string]bool, len(known))
 	for _, c := range known {
-		knownSet[strings.ToLower(c.Function)+"\x00"+auditRelative(root, c.Declared.Path)] = true
+		knownSet[auditKey(c.Function, auditRelative(root, c.Declared.Path))] = true
+	}
+	functions, methods := idx.Declared()
+	framework := map[string]bool{}
+	for _, m := range methods {
+		if strings.HasPrefix(m.Class, "CI_") {
+			// system/core/Security.php and system/libraries/Input.php.
+			framework[pathpkg.Dir(pathpkg.Dir(auditRelative(root, m.Path)))+"/"] = true
+		}
 	}
 
 	var entries []entry
@@ -60,6 +80,11 @@ func auditCandidates(root string, idx *deps.Idx, known []engine.Candidate) []eng
 		path = auditRelative(root, path)
 		if auditSkipsPath(path) {
 			return
+		}
+		for dir := range framework {
+			if dir != "./" && strings.HasPrefix(path, dir) {
+				return
+			}
 		}
 		if end-start+1 > maxAuditLines {
 			return
@@ -71,8 +96,7 @@ func auditCandidates(root string, idx *deps.Idx, known []engine.Candidate) []eng
 		if !auditReturnsValue(code) || !auditSanitizerCalls.MatchString(code) {
 			return
 		}
-		key := strings.ToLower(function) + "\x00" + path
-		if knownSet[key] {
+		if knownSet[auditKey(function, path)] {
 			return
 		}
 		entries = append(entries, entry{
@@ -85,7 +109,6 @@ func auditCandidates(root string, idx *deps.Idx, known []engine.Candidate) []eng
 		})
 	}
 
-	functions, methods := idx.Declared()
 	for _, f := range functions {
 		add(f.Name, f.Decl.Path, f.Decl.Source, f.Decl.StartLine, f.Decl.EndLine)
 	}
@@ -103,6 +126,12 @@ func auditCandidates(root string, idx *deps.Idx, known []engine.Candidate) []eng
 		out = append(out, e.candidate)
 	}
 	return out
+}
+
+// auditKey tells a function of a file, whether its name comes with the namespace,
+// as the scanner writes it, or without, as the index does.
+func auditKey(function, path string) string {
+	return strings.ToLower(function[strings.LastIndex(function, `\`)+1:]) + "\x00" + path
 }
 
 // auditHTMLHint matches what the code of an escaper of HTML or JavaScript has
