@@ -349,6 +349,10 @@ func TestEncodingCheckIsNotAnEscaper(t *testing.T) {
 	if !onlyBlanks(inputs, outputs) {
 		t.Error("a check of the encoding is taken for an escaper")
 	}
+	// A zero with a control character before it is a word: `?: ''` drops it.
+	if !onlyBlanks(append(inputs, "\x000"), append(outputs, bench.Output{})) {
+		t.Error("a function that loses a zero is taken for an escaper")
+	}
 	outputs[1].Value = "script"
 	if onlyBlanks(inputs, outputs) {
 		t.Error("a function that removes < is taken for one that does nothing")
@@ -359,13 +363,13 @@ func TestEncodingCheckIsNotAnEscaper(t *testing.T) {
 // of a forum is not called a failed escaper, while addslashes still is.
 func TestBracketsAreNotMarkup(t *testing.T) {
 	t.Parallel()
-	inputs := []string{"<b>[x]</b>", `<i a="1">`}
+	inputs := []string{"<b>[x]</b>", `<i a="1">`, `\[`}
 	for _, out := range [][]string{{`<b>\[x\]</b>`, `<i a="1">`}, {"<b>x</b>", `<i a="1">`}} {
-		if !onlyBlanks(inputs, []bench.Output{{Value: out[0]}, {Value: out[1]}}) {
+		if !onlyBlanks(inputs, []bench.Output{{Value: out[0]}, {Value: out[1]}, {Value: `\\[`}}) {
 			t.Errorf("%q is taken for an escaper", out)
 		}
 	}
-	if onlyBlanks(inputs, []bench.Output{{Value: inputs[0]}, {Value: `<i a=\"1\">`}}) {
+	if onlyBlanks(inputs, []bench.Output{{Value: inputs[0]}, {Value: `<i a=\"1\">`}, {Value: `\[`}}) {
 		t.Error("addslashes is taken for a function that does nothing")
 	}
 }

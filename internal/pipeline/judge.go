@@ -133,8 +133,8 @@ func isWord(s string) bool {
 // its text: what changes only in longer ones is that the text is cut.
 const shortInput = 100
 
-// brackets removes the square brackets of a text, with the backslash before them.
-var brackets = strings.NewReplacer(`\[`, "", `\]`, "", "[", "", "]", "")
+// brackets are the square brackets of a text, with the backslashes before them.
+var brackets = regexp.MustCompile(`\\*[\[\]]`)
 
 // onlyBlanks reports whether the function returned every short attack as it came,
 // except for spaces, line breaks, control characters, what is not ASCII and the
@@ -152,11 +152,11 @@ func onlyBlanks(inputs []string, outputs []bench.Output) bool {
 		return unicode.ToLower(r)
 	}
 	plain := func(s string) string {
-		return strings.Map(visible, brackets.Replace(s))
+		return strings.Map(visible, brackets.ReplaceAllString(s, ""))
 	}
 	seen := false
 	for i, in := range inputs {
-		if i >= len(outputs) || outputs[i].Err != "" || isWord(in) || len(in) > shortInput || !utf8.ValidString(in) {
+		if i >= len(outputs) || outputs[i].Err != "" || isWord(in) || isWord(plain(in)) || len(in) > shortInput || !utf8.ValidString(in) {
 			continue
 		}
 		seen = true
