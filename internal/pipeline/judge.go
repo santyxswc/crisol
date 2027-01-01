@@ -66,6 +66,15 @@ func sameValue(a, b string) bool {
 // runs without any character that an HTML escaper changes.
 var runsAlone = regexp.MustCompile(`^\+alert\(1\)\+\w+$`)
 
+// runsInHTML matches, for each place of the HTML, what runs as soon as the page
+// opens or the mouse goes by, which everyone understands.
+var runsInHTML = map[place.Place]*regexp.Regexp{
+	place.HTMLBody:     regexp.MustCompile(`(?i)<(?:script|svg|img)\b`),
+	place.AttrDouble:   regexp.MustCompile(`(?is)"[^<>]*\son\w+=|"[^<>]*><(?:script|svg)`),
+	place.AttrSingle:   regexp.MustCompile(`(?is)'[^<>]*\son\w+=|'[^<>]*><(?:script|svg)`),
+	place.AttrUnquoted: regexp.MustCompile(`(?is)\son\w+=`),
+}
+
 // jsEscape matches a character of a JavaScript string with its backslash.
 var jsEscape = regexp.MustCompile(`(?s)\\.`)
 
@@ -91,6 +100,9 @@ func showing(p place.Place, out string) int {
 	case place.ScriptSingle:
 		quote = "'"
 	default:
+		if runs, ok := runsInHTML[p]; ok && !runs.MatchString(out) {
+			return 2
+		}
 		return 3
 	}
 	bare := jsEscape.ReplaceAllString(out, "")

@@ -354,3 +354,27 @@ func TestEncodingCheckIsNotAnEscaper(t *testing.T) {
 		t.Error("a function that removes < is taken for one that does nothing")
 	}
 }
+
+// TestShowing checks that the attack that a reader understands goes before the
+// ones that only change the structure of the page or stop a script.
+func TestShowing(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		place       place.Place
+		better, out string
+	}{
+		{place.HTMLBody, "<script>alert(1)</script>", "<b>bold</b>"},
+		{place.AttrDouble, `" onmouseover="alert(1)`, `a href="javascript:alert(1)"k/a`},
+		{place.AttrSingle, `'&gt; autofocus onfocus='alert(1)`, `it's`},
+		{place.AttrUnquoted, "x onmouseover=alert(1)", "a b"},
+		{place.ScriptDouble, `";alert(1);//`, `\`},
+		{place.ScriptSingle, `\`, "a\nb"},
+		{place.ScriptSingle, `\\';alert(1)//`, `\';alert(1)//\`},
+		{place.ScriptValue, "+alert(1)+x", "&lt;b&gt;"},
+		{place.ScriptValue, "&lt;b&gt;", `"<!--<script>"`},
+	} {
+		if a, b := showing(tt.place, tt.better), showing(tt.place, tt.out); a <= b {
+			t.Errorf("%s: %q shows %d and %q shows %d", tt.place, tt.better, a, tt.out, b)
+		}
+	}
+}
