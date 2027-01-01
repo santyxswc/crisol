@@ -1032,7 +1032,8 @@ class URL {
 	}
 }
 
-// TestRun_NonStaticMethod tests a non-static method (should be not-run).
+// TestRun_NonStaticMethod tests a non-static method: it now runs on a new
+// object of its class, without getting a rule.
 func TestRun_NonStaticMethod(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{fake: &bench.Fake{Func: htmlEscapeQuotes}}
@@ -1050,9 +1051,9 @@ func TestRun_NonStaticMethod(t *testing.T) {
 			Candidates: []engine.Candidate{
 				{
 					Function: "Helper::clean",
-					Declared: engine.Declared{Path: "lib.php", StartLine: 2, EndLine: 5},
+					Declared: engine.Declared{Path: "lib.php", StartLine: 3, EndLine: 5},
 					Findings: []engine.Finding{
-						{RuleID: "php/reflected-xss", Path: "page.php", Line: 2, Column: 6, Snippet: "echo Helper::clean($_GET['x']);", Params: []int{0}},
+						{RuleID: "php/reflected-xss", Path: "page.php", Line: 2, Column: 20, Snippet: "$h = new Helper(); echo $h->clean($_GET['x']);", Params: []int{0}},
 					},
 				},
 			},
@@ -1098,14 +1099,15 @@ class Helper {
 		t.Fatalf("expected 1 outcome, got %d", len(res.Outcomes))
 	}
 	o := res.Outcomes[0]
-	if o.Status != "not-run" {
-		t.Errorf("expected status 'not-run', got %q", o.Status)
+	// Nothing says which class $h is, so the place of this use is unknown.
+	if o.Status != StatusUnplaced || Purpose(o).Purpose != "holds" {
+		t.Errorf("status %q, purpose %q (%s); want unplaced and holds", o.Status, Purpose(o).Purpose, o.Reason)
 	}
-	if o.ReasonCode != "method" {
-		t.Errorf("expected reason code 'method', got %q", o.ReasonCode)
+	if !o.ObjectMethod {
+		t.Error("expected the outcome to be marked as an object method")
 	}
-	if !strings.Contains(o.Reason, "not static") {
-		t.Errorf("expected reason about not static, got %q", o.Reason)
+	if o.Rule {
+		t.Error("a non-static method must not get a rule")
 	}
 }
 

@@ -66,6 +66,30 @@ func stateReads(source, in string) []StateRead {
 			}
 		}
 	}
+	for _, what := range thisReads(code) {
+		if read := (StateRead{What: what, In: in}); !slices.Contains(reads, read) {
+			reads = append(reads, read)
+		}
+	}
+	return reads
+}
+
+// thisReads returns the uses of the object's own data in PHP code, in order
+// of appearance and without deduplication. A property read or write, with a
+// plain or a variable name, is reported with its text; a call of a method is
+// not state; the object alone as a value is reported as "$this".
+func thisReads(code string) []string {
+	var reads []string
+	pattern := regexp.MustCompile(`\$this\s*(\??->\s*(\$?\w+)\s*(\()?)?`)
+	for _, m := range pattern.FindAllStringSubmatch(code, -1) {
+		if m[1] == "" {
+			reads = append(reads, "$this")
+		} else if m[3] != "" {
+			continue // method call, not state
+		} else {
+			reads = append(reads, "$this->"+m[2])
+		}
+	}
 	return reads
 }
 

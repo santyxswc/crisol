@@ -582,3 +582,19 @@ func TestMarkdown_Withdrawn(t *testing.T) {
 		}
 	}
 }
+
+// TestObjectMethodWithoutRule checks that the report says why a method that
+// resists and needs an object keeps its alarms.
+func TestObjectMethodWithoutRule(t *testing.T) {
+	t.Parallel()
+	o := pipeline.Outcome{Function: "Helper::clean", Path: "lib.php", Status: "resists", ObjectMethod: true,
+		Places: []facts.PlaceVerdict{{Place: "html-body", Resists: true, Inputs: 10, Used: true}}}
+	const want = "`Helper::clean` es un método de objeto: otra clase puede reemplazarlo"
+	if md := string(Markdown(pipeline.Result{Outcomes: []pipeline.Outcome{o}}, "app", time.Now())); !strings.Contains(md, want) {
+		t.Errorf("the report lacks %q", want)
+	}
+	o.ObjectMethod = false
+	if md := string(Markdown(pipeline.Result{Outcomes: []pipeline.Outcome{o}}, "app", time.Now())); strings.Contains(md, want) {
+		t.Errorf("the report says %q of a function", want)
+	}
+}

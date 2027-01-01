@@ -239,9 +239,11 @@ hecho ya no vale. Las reglas se generan de los hechos en cada ejecución.
   función escrita para limpiar datos se prueba ahí, también una pensada
   para SQL o para nombres de archivo, porque ahí está la alarma. Las
   alarmas de SQL, comandos y rutas todavía no tienen banco.
-- De las clases solo se ejecutan métodos estáticos que se sostienen con
-  otros métodos estáticos de su clase. Los que necesitan un objeto, una
-  constante o una propiedad quedan sin probar.
+- Un método se ejecuta solo, en una clase vacía con su nombre a la que se
+  añaden los otros métodos que llama. Los que leen una propiedad, una
+  constante de clase o algo de la clase padre quedan sin probar.
+- Un método que necesita un objeto nunca silencia alarmas, aunque resista:
+  otra clase puede reemplazarlo.
 - Las funciones que leen la configuración o la petición quedan sin probar,
   aunque el valor leído no cambie lo que hacen con el dato.
 - Leer una posición que no existe de una lista, como la segunda parte de un

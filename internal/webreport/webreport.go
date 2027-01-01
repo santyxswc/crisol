@@ -121,7 +121,7 @@ var placeLabels = map[string]string{
 
 // reasonTexts maps reason codes to short plain Spanish reasons.
 var reasonTexts = map[string]string{
-	"method":             "es un método que aún no se prueba",
+	"method":             "es un método abstracto o que no se puede ejecutar solo",
 	"object":             "los datos van en el objeto de un método, algo que aún no se prueba",
 	"needs-model":        "hace falta un modelo para completar sus otros argumentos",
 	"constant-output":    "su resultado es el mismo para toda entrada, así que la prueba no dice nada",
