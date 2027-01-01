@@ -158,12 +158,15 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 		candidates = candidates[:cfg.Max]
 	}
 
-	store := &facts.Store{}
-	outcomes := processAll(ctx, cfg, candidates, store, depIdx)
+	store, audited := &facts.Store{}, &facts.Store{}
+	outcomes := processAll(ctx, cfg, candidates, store, audited, depIdx)
 
 	factsFile := filepath.Join(cfg.OutDir, "facts.json")
 	if err := store.Save(factsFile); err != nil {
 		return Result{}, fmt.Errorf("saving facts: %w", err)
+	}
+	if err := audited.Save(filepath.Join(cfg.OutDir, AuditedFile)); err != nil {
+		return Result{}, fmt.Errorf("saving the facts of the audit: %w", err)
 	}
 	rulesDir := filepath.Join(cfg.OutDir, "rules")
 	rulesFile := filepath.Join(rulesDir, "crisol.yaml")
@@ -183,14 +186,19 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 	}, nil
 }
 
+// AuditedFile is the name of the file with the verdicts on the functions that
+// no alarm names. It is apart from the facts because no rule may come from it.
+const AuditedFile = "audited.json"
+
 // processAll tests every parameter of the candidates, cfg.Jobs at a time. The
 // outcomes, the facts and the log keep the order of the candidates, so that the
 // result does not depend on which one ends first.
-func processAll(ctx context.Context, cfg Config, candidates []engine.Candidate, store *facts.Store, depIdx *deps.Idx) []Outcome {
+func processAll(ctx context.Context, cfg Config, candidates []engine.Candidate, store, audited *facts.Store, depIdx *deps.Idx) []Outcome {
 	type task struct {
 		cand    engine.Candidate
 		param   int
 		store   facts.Store
+		audited facts.Store
 		outcome Outcome
 		done    chan struct{}
 	}
@@ -206,7 +214,7 @@ func processAll(ctx context.Context, cfg Config, candidates []engine.Candidate, 
 			slots <- struct{}{}
 			go func() {
 				defer func() { <-slots; close(t.done) }()
-				t.outcome = processCandidate(ctx, cfg, t.cand, &t.store, t.param, depIdx)
+				t.outcome = processCandidate(ctx, cfg, t.cand, &t.store, &t.audited, t.param, depIdx)
 			}()
 		}
 	}()
@@ -215,6 +223,9 @@ func processAll(ctx context.Context, cfg Config, candidates []engine.Candidate, 
 		<-t.done
 		for _, f := range t.store.Facts {
 			store.Put(f)
+		}
+		for _, f := range t.audited.Facts {
+			audited.Put(f)
 		}
 		outcomes = append(outcomes, t.outcome)
 		logCandidate(cfg.Log, t.outcome)
@@ -319,7 +330,7 @@ func newOutcome(cand engine.Candidate, param, findings int) Outcome {
 }
 
 // processCandidate runs the full test sequence for one candidate parameter.
-func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, store *facts.Store, param int, depIdx *deps.Idx) Outcome {
+func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, store, auditStore *facts.Store, param int, depIdx *deps.Idx) Outcome {
 	findings := countXSSFindingsForParam(cand, param)
 	subj, early := resolveSubject(ctx, cfg, cand, param, depIdx, findings)
 	if early != nil {
@@ -367,10 +378,14 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 	status := statusOf(placeVerdicts)
 	var ruleWritten bool
 	var noRule, declConflict string
-	if !audited {
-		// An audited function has no known use, so it writes no fact and no
-		// rule: nothing about it may silence an alarm.
-		ruleWritten, noRule, declConflict = recordFactAndRule(store, cand, param, subj, desc, placeVerdicts, depIdx)
+	fact := newFact(cand, param, subj, desc, placeVerdicts)
+	if audited {
+		// An audited function has no known use, so it gets no rule and its
+		// verdicts are kept apart: nothing about it may silence an alarm.
+		auditStore.Put(fact)
+	} else {
+		store.Put(fact)
+		ruleWritten, noRule, declConflict = decideRule(fact, cand, subj, depIdx)
 	}
 	outcome := Outcome{
 		Function:     cand.Function,
@@ -676,19 +691,9 @@ func tooManyErrors(outputs []bench.Output) string {
 	)
 }
 
-// recordFactAndRule stores a fact and decides whether to write a rule.
-// It also checks whether the project declares multiple functions/methods with
-// the same name but different bodies, in which case no rule is written.
-func recordFactAndRule(
-	store *facts.Store,
-	cand engine.Candidate,
-	param int,
-	subj subject,
-	desc propose.Description,
-	placeVerdicts []facts.PlaceVerdict,
-	depIdx *deps.Idx,
-) (bool, string, string) {
-	fact := facts.Fact{
+// newFact returns what the run says about one parameter of a function.
+func newFact(cand engine.Candidate, param int, subj subject, desc propose.Description, verdicts []facts.PlaceVerdict) facts.Fact {
+	return facts.Fact{
 		Function:   cand.Function,
 		Path:       cand.Declared.Path,
 		StartLine:  cand.Declared.StartLine,
@@ -697,19 +702,24 @@ func recordFactAndRule(
 		Class:      desc.Class,
 		Call:       subj.bareCall(),
 		Param:      param,
-		Places:     placeVerdicts,
+		Places:     verdicts,
 		Checked:    time.Now().UTC().Truncate(time.Second),
 	}
-	store.Put(fact)
+}
 
+// decideRule says whether a fact becomes a rule, and if not, the places that
+// it lacks or the conflict between declarations.
+// It checks whether the project declares multiple functions/methods with
+// the same name but different bodies, in which case no rule is written.
+func decideRule(fact facts.Fact, cand engine.Candidate, subj subject, depIdx *deps.Idx) (bool, string, string) {
 	// Check for multiple declarations with different bodies before writing a rule.
 	declConflict := checkDeclarationConflict(cand, subj, depIdx)
-	ruleWritten := fact.Holds() && desc.Class != ClassUntold && desc.Class != "none" && desc.Class != "insufficient" && declConflict == "" && !subj.object
+	ruleWritten := fact.Holds() && fact.Class != ClassUntold && fact.Class != "none" && fact.Class != "insufficient" && declConflict == "" && !subj.object
 	var noRule string
-	if statusOf(placeVerdicts) == "resists" && !ruleWritten && declConflict == "" {
+	if statusOf(fact.Places) == "resists" && !ruleWritten && declConflict == "" {
 		requiredPlaces := map[string]bool{"html-body": true, "attr-double": true, "attr-single": true}
 		var missingPlaces []string
-		for _, pv := range placeVerdicts {
+		for _, pv := range fact.Places {
 			if !pv.Resists && (pv.Used || requiredPlaces[pv.Place]) {
 				missingPlaces = append(missingPlaces, pv.Place)
 			}

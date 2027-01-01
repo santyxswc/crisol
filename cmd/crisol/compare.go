@@ -14,11 +14,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/santyxswc/crisol/internal/compare"
 	"github.com/santyxswc/crisol/internal/engine"
 	"github.com/santyxswc/crisol/internal/facts"
 	"github.com/santyxswc/crisol/internal/llm"
+	"github.com/santyxswc/crisol/internal/pipeline"
 )
 
 // runCompare runs the command and returns its exit status. When model is nil
@@ -70,10 +72,19 @@ func runCompare(args []string, w io.Writer, model llm.Chatter) int {
 		return 2
 	}
 
+	// The functions that no alarm names were tested too, and check leaves
+	// their verdicts next to the facts.
+	audited, err := facts.Load(filepath.Join(filepath.Dir(*factsPath), pipeline.AuditedFile))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "facts error: %v\n", err)
+		return 2
+	}
+	tested := slices.Concat(store.Facts, audited.Facts)
+
 	answers := make(map[string]compare.Answer)
 	var errors []string
 	ctx := context.Background()
-	for _, f := range store.Facts {
+	for _, f := range tested {
 		source, err := engine.Source(projectDir, engine.Declared{
 			Path:      f.Path,
 			StartLine: f.StartLine,
@@ -99,7 +110,7 @@ func runCompare(args []string, w io.Writer, model llm.Chatter) int {
 	}
 	opened.printUse(w)
 
-	rep := compare.Compare(store.Facts, answers)
+	rep := compare.Compare(tested, answers)
 	rep.Model = opened.name
 	rep.Errors = errors
 
