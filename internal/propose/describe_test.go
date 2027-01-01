@@ -390,3 +390,20 @@ func TestDescribePromptNamesTheArgument(t *testing.T) {
 		}
 	}
 }
+
+// TestParseDescriptionReadsTheFirstObject checks that the text some models
+// write around the object does not spoil the answer.
+func TestParseDescriptionReadsTheFirstObject(t *testing.T) {
+	const object = `{"class":"html-escaper","call":"f($x)","reason":"uses } and {"}`
+	for _, raw := range []string{object, "```json\n" + object + "\n```", object + "\nNote: {x} is not used. }", object + "\n" + `{"class":"none"}`} {
+		d, err := parseDescription(raw)
+		if err != nil || d.Class != "html-escaper" || d.Call != "f($x)" {
+			t.Errorf("%q: %+v, %v", raw, d, err)
+		}
+	}
+	for _, raw := range []string{"", "no object", `{"class":`} {
+		if _, err := parseDescription(raw); err == nil {
+			t.Errorf("%q: want an error", raw)
+		}
+	}
+}

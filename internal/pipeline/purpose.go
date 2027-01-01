@@ -35,6 +35,12 @@ func Purpose(o Outcome) PurposeResult {
 		return PurposeResult{Purpose: ""}
 	}
 
+	// What it returned proves that it was not written for HTML or JavaScript,
+	// whatever the model says.
+	if o.Untouched {
+		return PurposeResult{Purpose: "other"}
+	}
+
 	// Helper to get a verdict by place
 	getVerdict := func(placeName string) (facts.PlaceVerdict, bool) {
 		for _, v := range o.Places {
@@ -153,7 +159,7 @@ func Summarize(res Result) Summary {
 			for _, p := range o.Places {
 				s.AtaquesPorDefensa = max(s.AtaquesPorDefensa, p.Inputs)
 			}
-			if o.Fix != nil && o.Fix.Accepted {
+			if o.Fix != nil && o.Fix.Accepted && (pr.Purpose == "fails" || pr.Purpose == "partial") {
 				s.Reparadas++
 			}
 		} else if o.Status == "not-a-defence" {

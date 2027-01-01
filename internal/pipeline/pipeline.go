@@ -61,6 +61,7 @@ type Config struct {
 	Model   llm.Chatter  // LLM for proposing descriptions and fixes
 	OutDir  string       // output directory for facts and rules
 	Max     int          // maximum candidates to process (0 = unlimited)
+	All     bool         // also test functions that look like defences although no alarm names them
 	Repair  bool         // whether to attempt repairs
 	Rounds  int          // repair rounds per candidate
 	Log     io.Writer    // optional log destination
@@ -88,8 +89,10 @@ type Outcome struct {
 	Added        []string             // functions and methods of the project added to run it
 	State        []StateRead          // values of the program that it reads, when the status is needs-state
 	Rule         bool                 // whether a rule was written for this outcome
+	Audited      bool                 // no alarm goes through it; only its purpose is judged
 	NoRule       string               // missing places preventing rule creation
 	Withdrawn    string               // reason a previously written rule was withdrawn
+	Untouched    bool                 // it returned every special character of every attack: it does nothing for a page
 	DeclConflict string               // multiple declarations with different bodies prevent rule creation
 }
 
@@ -143,6 +146,11 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 	slices.SortFunc(candidates, func(a, b engine.Candidate) int {
 		return len(b.Findings) - len(a.Findings)
 	})
+	if cfg.All {
+		// The audit candidates carry no findings, so they must go in before
+		// the cut by Max: they are added after the candidates of the alarms.
+		candidates = append(candidates, auditCandidates(cfg.Root, depIdx, candidates)...)
+	}
 	if cfg.Max > 0 && len(candidates) > cfg.Max {
 		candidates = candidates[:cfg.Max]
 	}
@@ -318,6 +326,9 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 		needsState(reads).apply(&o)
 		return o
 	}
+	// An audited candidate is one that no alarm names: it comes from the
+	// audit of functions that look like defences.
+	audited := len(cand.Findings) == 0
 	places, unknownCount, desc, added, early := detectPlacesAndDescribe(ctx, cfg, cand, param, &subj, depIdx, findings)
 	if early != nil {
 		return *early
@@ -329,9 +340,22 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 	if early != nil {
 		return *early
 	}
+	if writesMarkup(append(purposePlaces(desc.Class), places...), attack.Battery(), result.Outputs) {
+		o := newOutcome(cand, param, findings)
+		o.Status, o.ReasonCode = StatusWritesMarkup, StatusWritesMarkup
+		o.Reason = "it writes tags or quotes of its own around the data, which this test cannot tell from an attack"
+		o.Description, o.Added = desc, subj.added
+		return o
+	}
 	placeVerdicts := checkPlaces(places, result.Outputs, unknownCount)
 	status := statusOf(placeVerdicts)
-	ruleWritten, noRule, declConflict := recordFactAndRule(store, cand, param, subj, desc, placeVerdicts, depIdx)
+	var ruleWritten bool
+	var noRule, declConflict string
+	if !audited {
+		// An audited function has no known use, so it writes no fact and no
+		// rule: nothing about it may silence an alarm.
+		ruleWritten, noRule, declConflict = recordFactAndRule(store, cand, param, subj, desc, placeVerdicts, depIdx)
+	}
 	outcome := Outcome{
 		Function:     cand.Function,
 		Path:         cand.Declared.Path,
@@ -346,8 +370,13 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 		Places:       placeVerdicts,
 		Added:        subj.added,
 		Rule:         ruleWritten,
+		Audited:      audited,
 		NoRule:       noRule,
 		DeclConflict: declConflict,
+		Untouched:    leavesSpecials(attack.Battery(), result.Outputs),
+	}
+	if audited {
+		outcome.Reason = "no alarm goes through it; only its purpose is judged"
 	}
 	if cfg.Repair && cfg.Model != nil && status == "broken" && len(places) > 0 {
 		outcome.Fix = attemptRepair(ctx, cfg, cand, subj, depIdx, desc, places, result.Outputs)
@@ -434,11 +463,16 @@ func detectPlacesAndDescribe(
 ) ([]place.Place, int, propose.Description, []string, *Outcome) {
 	places, unknownCount := detectPlacesForParam(cfg, cand, param)
 	if len(places) == 0 && unknownCount == 0 {
-		o := newOutcome(cand, param, findings)
-		o.Status = "not-run"
-		o.Reason = "no place of use could be determined"
-		o.ReasonCode = "unknown-place"
-		return nil, 0, propose.Description{}, nil, &o
+		if len(cand.Findings) > 0 {
+			o := newOutcome(cand, param, findings)
+			o.Status = "not-run"
+			o.Reason = "no place of use could be determined"
+			o.ReasonCode = "unknown-place"
+			return nil, 0, propose.Description{}, nil, &o
+		}
+		// An audited candidate has no known use at all, so its single use
+		// counts as one unknown place: nothing is concluded about a page.
+		unknownCount = 1
 	}
 	var desc propose.Description
 	if cfg.Model != nil {
@@ -527,7 +561,7 @@ func runFullBattery(
 	result, stop, err := runWithPieces(ctx, cfg, depIdx, subj, desc.Call, attack.Battery())
 	switch {
 	case err != nil:
-		stop = notRun("errors", fmt.Sprintf("bench run error: %v", err))
+		stop = runFailed(err)
 	case stop != nil:
 	case result.Fatal != "":
 		stop = notRun("errors", "fatal error: "+result.Fatal)
@@ -787,7 +821,7 @@ func probeWithDeps(
 	}
 	_, stop, err := runWithPieces(ctx, cfg, depIdx, subj, desc.Call, attack.Battery()[:3])
 	if err != nil {
-		return desc, notRun("errors", fmt.Sprintf("bench run error: %v", err))
+		return desc, runFailed(err)
 	}
 	return desc, stop
 }

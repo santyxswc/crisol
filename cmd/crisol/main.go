@@ -74,6 +74,7 @@ func runCheck(args []string) int {
 	max := fs.Int("max", 0, "maximum candidates to test (0 = all)")
 	repair := fs.Bool("repair", false, "attempt to repair broken defences")
 	noModel := fs.Bool("no-model", false, "disable language model (use default HTML escaper call)")
+	all := fs.Bool("all", false, "also test functions that look like defences although no alarm names them")
 	rounds := fs.Int("rounds", 2, "repair rounds")
 	jobs := fs.Int("jobs", 4, "functions tested at the same time; each one uses a container of 512 MB")
 	fragmentsInBody := fs.Bool("fragments-in-body", false, "supone que los archivos que no empiezan la página se incluyen en el texto de la página, y que ahí se llama a las funciones que escriben")
@@ -151,6 +152,7 @@ func runCheck(args []string) int {
 		Model:   model,
 		OutDir:  *outDir,
 		Max:     *max,
+		All:     *all,
 		Repair:  *repair,
 		Rounds:  *rounds,
 		Jobs:    *jobs,
@@ -237,7 +239,7 @@ func printSummary(w io.Writer, result pipeline.Result, projectDir, reportPath st
 			notDefenceCount++
 		case pipeline.StatusUnplaced:
 			unplacedCount++
-		case "insufficient", "not-run":
+		case "insufficient", "not-run", pipeline.StatusWritesMarkup:
 			notRunCount++
 		}
 	}

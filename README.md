@@ -94,6 +94,7 @@ Opciones de `crisol check`:
 | `-rounds` | Intentos de arreglo por función (por defecto 2). |
 | `-jobs` | Funciones que se prueban a la vez (por defecto 4). Cada una usa un contenedor de 512 MB. El resultado no depende de este número. |
 | `-max` | Límite de funciones a probar. |
+| `-all` | También prueba las funciones del proyecto que parecen defensas aunque ninguna alarma pase por ellas. De ellas no se concluye nada sobre las páginas y no se escribe ninguna regla. |
 | `-fragments-in-body` | Supone que los archivos que no empiezan la página se incluyen en el texto de la página, y que ahí se llama a las funciones que escriben. Sin ella, el lugar de esas salidas es desconocido. |
 | `-no-model` | Ejecuta sin modelo: prueba y reporta, pero no silencia nada. |
 

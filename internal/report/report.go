@@ -33,6 +33,8 @@ var ReasonCodeSpanish = map[string]string{
 	"insufficient":       "información insuficiente para clasificar",
 	"not-a-defence":      "el modelo dice que no es una defensa",
 	"not-run":            "no se pudo ejecutar",
+	"writes-markup":      "escribe etiquetas o comillas propias alrededor del dato, esta prueba no la puede juzgar",
+	"builtin-name":       "tiene el nombre de una función que PHP ya trae",
 }
 
 // ClassSpanish maps description classes to Spanish descriptions of what the function was written for.
@@ -60,12 +62,18 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 	// Counts for summary
 	var resistCount, brokenCount, fixAcceptedCount, notRunCount int
 	var brokenOutcomes, resistOutcomes, notRunOutcomes, untoldOutcomes, notDefenceOutcomes, unplacedOutcomes []pipeline.Outcome
-	var stateOutcomes []pipeline.Outcome
+	var stateOutcomes, auditedOutcomes []pipeline.Outcome
 	unplacedCount := 0
 
 	// First, separate untold outcomes (ClassUntold) regardless of status
 	var nonUntoldOutcomes []pipeline.Outcome
 	for _, o := range res.Outcomes {
+		if o.Audited {
+			// Audited functions get their own section: no alarm goes through
+			// them, so nothing is concluded about a page.
+			auditedOutcomes = append(auditedOutcomes, o)
+			continue
+		}
 		if o.Description.Class == pipeline.ClassUntold {
 			untoldOutcomes = append(untoldOutcomes, o)
 			// Still count for summary based on status
@@ -79,7 +87,7 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 				}
 			case pipeline.StatusUnplaced:
 				unplacedCount++
-			case "not-a-defence", "insufficient", "not-run":
+			case "not-a-defence", "insufficient", "not-run", pipeline.StatusWritesMarkup:
 				notRunCount++
 			}
 		} else {
@@ -107,7 +115,7 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 		case "not-a-defence":
 			notRunCount++
 			notDefenceOutcomes = append(notDefenceOutcomes, o)
-		case "insufficient", "not-run":
+		case "insufficient", "not-run", pipeline.StatusWritesMarkup:
 			notRunCount++
 			notRunOutcomes = append(notRunOutcomes, o)
 		}
@@ -208,6 +216,41 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 			} else if !o.Rule && o.NoRule != "" {
 				buf.WriteString(fmt.Sprintf("`%s` resiste donde se usa hoy, pero no en %s. Una regla la silenciaría en todo el proyecto, así que no se escribe y sus alarmas se mantienen.\n\n", o.Function, placeLabels(o.NoRule)))
 			}
+		}
+	}
+
+	// Audited functions: functions that look like defences although no alarm
+	// names them.
+	if len(auditedOutcomes) > 0 {
+		buf.WriteString("## Defensas que el analizador no revisó\n\n")
+		buf.WriteString("Ninguna alarma pasa por estas funciones, así que no se sabe dónde se escribe su resultado: solo se juzga si cumplen lo para lo que fueron escritas. No se concluye nada sobre las páginas y no se escribe ninguna regla por ellas.\n\n")
+		var rows strings.Builder
+		unjudged := 0
+		for _, o := range auditedOutcomes {
+			purpose := pipeline.Purpose(o).Purpose
+			if purpose == "" {
+				unjudged++
+				continue
+			}
+			fix := "—"
+			if o.Fix != nil {
+				fix = "no"
+				if o.Fix.Accepted {
+					fix = "sí"
+				}
+			}
+			fmt.Fprintf(&rows, "| %s | %s:%d-%d | %s | %s | %s |\n",
+				o.Function, o.Path, o.StartLine, o.EndLine, classSpanish(o.Description.Class), purposeResultSpanish(purpose), fix)
+		}
+		if rows.Len() > 0 {
+			buf.WriteString("| Función | Archivo | Para qué fue escrita | Resultado | Arreglo comprobado |\n")
+			buf.WriteString("|---|---|---|---|---|\n")
+			buf.WriteString(rows.String() + "\n")
+		}
+		if unjudged == 1 {
+			buf.WriteString("Otra función que parecía una defensa no lo es o no se pudo juzgar.\n\n")
+		} else if unjudged > 1 {
+			fmt.Fprintf(&buf, "Otras %d funciones que parecían defensas no lo son o no se pudieron juzgar.\n\n", unjudged)
 		}
 	}
 
