@@ -10,6 +10,7 @@ import (
 	"golang.org/x/net/html"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/santyxswc/crisol/internal/place"
 )
@@ -24,15 +25,11 @@ type Verdict struct {
 // It parses the combined template with golang.org/x/net/html and compares the
 // element/attribute skeleton with the skeleton obtained for a harmless word.
 func Check(p place.Place, output string) Verdict {
-	benign := "zqxj7"
 	prefix, suffix := p.Template()
-
-	// Parse baseline (benign)
-	baseRoot, err := html.Parse(strings.NewReader(prefix + benign + suffix))
+	baseSkeleton, err := baseline(p)
 	if err != nil {
 		return Verdict{Broken: true, Reason: "baseline parse error: " + err.Error()}
 	}
-	baseSkeleton := skeleton(baseRoot)
 
 	// Parse test output
 	testRoot, err := html.Parse(strings.NewReader(prefix + output + suffix))
@@ -51,6 +48,25 @@ func Check(p place.Place, output string) Verdict {
 	}
 
 	return Verdict{Broken: false, Reason: ""}
+}
+
+// baselines keeps the skeleton of each place with a harmless word in it. It
+// never changes, and a run asks for it hundreds of thousands of times.
+var baselines sync.Map // place.Place -> string
+
+// baseline returns the skeleton of the template of p with a harmless word.
+func baseline(p place.Place) (string, error) {
+	if known, ok := baselines.Load(p); ok {
+		return known.(string), nil
+	}
+	prefix, suffix := p.Template()
+	root, err := html.Parse(strings.NewReader(prefix + "zqxj7" + suffix))
+	if err != nil {
+		return "", err
+	}
+	s := skeleton(root)
+	baselines.Store(p, s)
+	return s, nil
 }
 
 // skeleton renders the element/attribute skeleton of a parsed document: every
