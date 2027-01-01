@@ -268,7 +268,6 @@ func figures(s pipeline.Summary) []figure {
 		{Label: "cumplen a medias", Value: formatInt(s.Parciales)},
 		{Label: "no cumplen", Value: formatInt(s.Fallan)},
 		{Label: "usadas donde no sirven", Value: formatInt(s.MalUsadas)},
-		{Label: "de propósito dudoso", Value: formatInt(s.Dudosas)},
 		{Label: "con arreglo comprobado", Value: formatInt(s.Reparadas)},
 		{Label: "ataques por defensa", Value: formatInt(s.AtaquesPorDefensa)},
 	}

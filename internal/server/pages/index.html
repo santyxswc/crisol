@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+<head>
+{{template "head"}}
+<title>Crisol: prueba las defensas de tu proyecto PHP</title>
+</head>
+<body>
+<main>
+<h1>Crisol</h1>
+<p class="muted">Pone a prueba las funciones que tu proyecto PHP usa para limpiar datos: las ejecuta contra miles de ataques y dice cuáles cumplen, cuáles no y cómo arreglarlas.</p>
+
+<form class="card" method="post" action="/analisis" enctype="multipart/form-data">
+<label for="zipfile">Tu proyecto, en un archivo .zip</label>
+<input type="file" id="zipfile" name="zipfile" accept=".zip" required>
+<button type="submit">Poner a prueba</button>
+<p class="muted">Hasta 50 MB. Solo se leen los archivos PHP y de plantillas, y se omiten los de más de 20 MB.</p>
+</form>
+
+<h2>Qué pasa con tu código</h2>
+<ul>
+<li>Tus funciones se ejecutan en un contenedor sin red.</li>
+<li>El código de las funciones que se prueban se envía al modelo de lenguaje que configuró quien instaló Crisol.</li>
+<li>El .zip y lo extraído se borran al terminar, también si algo falla. El informe se conserva y cita partes de tu código.</li>
+</ul>
+
+<h2>Análisis</h2>
+{{if .Analyses}}<ul class="list">
+{{range .Analyses}}<li><a href="/analisis/{{.ID}}">{{.Name}}</a> <span class="tag {{class .State}}">{{.State}}</span> <time class="muted" datetime="{{.Created.Format "2006-01-02T15:04:05Z07:00"}}">{{.Created.Format "15:04"}}</time></li>
+{{end}}</ul>{{else}}<p class="muted">Todavía no hay ninguno. Sube un .zip para empezar.</p>{{end}}
+</main>
+</body>
+</html>

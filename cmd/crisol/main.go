@@ -8,7 +8,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -16,13 +15,9 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
-	"time"
 
-	"github.com/santyxswc/crisol/internal/bench"
 	"github.com/santyxswc/crisol/internal/patch"
 	"github.com/santyxswc/crisol/internal/pipeline"
-	"github.com/santyxswc/crisol/internal/report"
-	"github.com/santyxswc/crisol/internal/webreport"
 )
 
 const version = "0.1.0"
@@ -39,6 +34,8 @@ func main() {
 	switch cmd {
 	case "check":
 		os.Exit(runCheck(args))
+	case "serve":
+		os.Exit(runServe(args))
 	case "compare":
 		os.Exit(runCompare(args, os.Stdout, nil))
 	case "places":
@@ -58,6 +55,7 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, "")
 	fmt.Fprintln(os.Stderr, "commands:")
 	fmt.Fprintln(os.Stderr, "  check <project dir>   Scan project, test candidate sanitizers, and report results")
+	fmt.Fprintln(os.Stderr, "  serve                 Start web server to upload and analyze PHP projects")
 	fmt.Fprintln(os.Stderr, "  places <project dir>  Count the places where the XSS findings write, and why some are unknown")
 	fmt.Fprintln(os.Stderr, "  compare <project dir> Ask the model what the execution already proved, and measure its errors")
 	fmt.Fprintln(os.Stderr, "  version               Print version")
@@ -126,14 +124,6 @@ func runCheck(args []string) int {
 	}
 	defer logFile.Close()
 
-	// Create scanner
-	scanner := pipeline.NewScanner(*sinkPHP)
-
-	// Create runner
-	runner := &bench.Docker{
-		Image: *image,
-	}
-
 	// Create model if not disabled
 	var model openedModel
 	if !*noModel {
@@ -144,69 +134,34 @@ func runCheck(args []string) int {
 		}
 	}
 
-	// Run pipeline
-	ctx := context.Background()
-	cfg := pipeline.Config{
-		Root:    projectDir,
-		Scanner: scanner,
-		Runner:  runner,
-		Model:   model.chatter,
-		OutDir:  *outDir,
-		Max:     *max,
-		All:     *all,
-		Repair:  *repair,
-		Rounds:  *rounds,
-		Jobs:    *jobs,
-		Log:     logFile,
-
-		FragmentsInBody: *fragmentsInBody,
+	projectAbs, _ := filepath.Abs(projectDir)
+	cfg := analysis{
+		projectDir:      projectDir,
+		name:            filepath.Base(projectAbs),
+		outDir:          *outDir,
+		sinkPHP:         *sinkPHP,
+		image:           *image,
+		max:             *max,
+		repair:          *repair,
+		all:             *all,
+		rounds:          *rounds,
+		jobs:            *jobs,
+		fragmentsInBody: *fragmentsInBody,
+		log:             logFile,
+		model:           model,
 	}
 
-	result, err := pipeline.Run(ctx, cfg)
+	result, err := cfg.run(context.Background())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "pipeline error: %v\n", err)
 		return 2
 	}
 
-	// Generate report
-	reportPath := filepath.Join(*outDir, "informe.md")
-	projectAbs, _ := filepath.Abs(projectDir)
-	md := report.Markdown(result, filepath.Base(projectAbs), time.Now())
-	if err := os.WriteFile(reportPath, md, 0o644); err != nil {
-		fmt.Fprintf(os.Stderr, "writing report: %v\n", err)
-		return 2
-	}
-
-	// Shareable HTML report for non-programmers.
-	htmlPath := filepath.Join(*outDir, "informe.html")
-	htmlBytes, err := webreport.HTML(result, filepath.Base(projectAbs), time.Now())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "writing HTML report: %v\n", err)
-		return 2
-	}
-	if err := os.WriteFile(htmlPath, htmlBytes, 0o644); err != nil {
-		fmt.Fprintf(os.Stderr, "writing HTML report: %v\n", err)
-		return 2
-	}
-
-	// Proposals of fixes as patches, for a person to review and apply.
-	writePatches(*outDir, projectDir, result.Outcomes)
-
-	summary := pipeline.Summarize(result)
-	data, err := json.MarshalIndent(summary, "", "  ")
-	if err == nil {
-		err = os.WriteFile(filepath.Join(*outDir, "resumen.json"), append(data, '\n'), 0o644)
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "writing summary: %v\n", err)
-		return 2
-	}
-
-	brokenCount := printSummary(os.Stdout, result, projectDir, reportPath)
+	brokenCount := printSummary(os.Stdout, result, projectDir, filepath.Join(*outDir, "informe.md"))
 	model.printUse(os.Stdout)
 
-	fmt.Println(defenceLine(summary))
-	fmt.Printf("Informe para compartir: %s\n", htmlPath)
+	fmt.Println(defenceLine(pipeline.Summarize(result)))
+	fmt.Printf("Informe para compartir: %s\n", filepath.Join(*outDir, "informe.html"))
 
 	// Exit status: 0 = no broken, 1 = some broken, 2 = error
 	if brokenCount > 0 {

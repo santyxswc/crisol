@@ -98,6 +98,31 @@ Opciones de `crisol check`:
 | `-fragments-in-body` | Supone que los archivos que no empiezan la página se incluyen en el texto de la página, y que ahí se llama a las funciones que escriben. Sin ella, el lugar de esas salidas es desconocido. |
 | `-no-model` | Ejecuta sin modelo: prueba y reporta, pero no silencia nada. |
 
+### Página web
+
+`crisol serve` abre una página para quien no usa la terminal: se sube el
+proyecto en un `.zip` y, al terminar, se ven las cifras, el informe y los
+parches.
+
+```bash
+bin/crisol serve -sink-php /ruta/a/sink-php
+```
+
+![Resultado de un análisis en la página web](docs/img/pagina.png)
+
+| Opción | Qué hace |
+|---|---|
+| `-addr` | Dirección donde escucha (por defecto `127.0.0.1:8080`, solo este equipo). La página no pide contraseña; con otra dirección, cualquiera que llegue a ella puede usarla, y Crisol lo advierte. |
+| `-work` | Carpeta de trabajo (por defecto `.crisol-web`). Los informes quedan en `results/`. |
+| Las demás | Las de `check`. Aquí `-all` y `-repair` vienen activadas y `-max` es 60. |
+
+Los análisis se hacen de a uno; hasta diez esperan en fila. Del `.zip` (50 MB
+como máximo) solo se extraen los archivos PHP y de plantillas, y se rechaza
+completo si trae rutas que salen de su carpeta, enlaces o nombres repetidos. El
+código se borra al terminar, también si el análisis falla. El informe se queda y
+cita partes del código. El código de las funciones que se prueban se envía al
+modelo configurado, igual que en `check`.
+
 `crisol places` no prueba nada: dice en qué lugares de la página escriben las
 alarmas de XSS y, cuando el lugar es desconocido, por qué. Sirve para saber
 antes de una ejecución cuánto se podrá concluir.
