@@ -165,6 +165,12 @@ func buildPage(res pipeline.Result, project string, when time.Time) pageData {
 	for _, o := range res.Outcomes {
 		pr := pipeline.Purpose(o)
 		switch {
+		case pr.Purpose == "unclear":
+			reason := "no está claro que se escribieran como defensa: el modelo respondió distinto al preguntarle dos veces, y una persona debe decidir"
+			if _, ok := groups[reason]; !ok {
+				groupOrder = append(groupOrder, reason)
+			}
+			groups[reason] = append(groups[reason], o.Function+" ("+o.Path+")")
 		case pr.Purpose == "other":
 			other = append(other, o.Function+" ("+o.Path+")")
 		case pr.Purpose == "fails" || pr.Purpose == "partial" || o.Status == "broken" ||
@@ -262,6 +268,7 @@ func figures(s pipeline.Summary) []figure {
 		{Label: "cumplen a medias", Value: formatInt(s.Parciales)},
 		{Label: "no cumplen", Value: formatInt(s.Fallan)},
 		{Label: "usadas donde no sirven", Value: formatInt(s.MalUsadas)},
+		{Label: "de propósito dudoso", Value: formatInt(s.Dudosas)},
 		{Label: "con arreglo comprobado", Value: formatInt(s.Reparadas)},
 		{Label: "ataques por defensa", Value: formatInt(s.AtaquesPorDefensa)},
 	}

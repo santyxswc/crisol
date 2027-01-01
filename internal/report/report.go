@@ -96,6 +96,7 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 	}
 
 	// Then categorize non-untold outcomes by status
+	var doubtful []pipeline.Outcome
 	for _, o := range nonUntoldOutcomes {
 		switch o.Status {
 		case "resists":
@@ -118,6 +119,9 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 		case "insufficient", "not-run", pipeline.StatusWritesMarkup:
 			notRunCount++
 			notRunOutcomes = append(notRunOutcomes, o)
+		}
+		if pipeline.Purpose(o).Purpose == "unclear" {
+			doubtful = append(doubtful, o)
 		}
 	}
 
@@ -171,6 +175,8 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 
 	// Qué tan buenas son las defensas
 	buf.WriteString(defenceQualitySection(res))
+
+	buf.WriteString(doubtfulSection(doubtful))
 
 	// Defensas rotas
 	if len(brokenOutcomes) > 0 {
@@ -230,6 +236,9 @@ func Markdown(res pipeline.Result, project string, when time.Time) []byte {
 		unjudged := 0
 		for _, o := range auditedOutcomes {
 			purpose := pipeline.Purpose(o).Purpose
+			if purpose == "unclear" {
+				continue // it has a section of its own
+			}
 			if purpose == "" {
 				unjudged++
 				continue
@@ -429,7 +438,7 @@ func defenceQualitySection(res pipeline.Result) string {
 	var rows []string
 	for _, o := range res.Outcomes {
 		pr := pipeline.Purpose(o)
-		if pr.Purpose == "" {
+		if pr.Purpose == "" || pr.Purpose == "unclear" {
 			continue
 		}
 		attack, output := "—", "—"
@@ -652,4 +661,25 @@ func joinOrNone(names []string) string {
 		return "ninguno de los probados"
 	}
 	return strings.Join(names, ", ")
+}
+
+// doubtfulSection lists the functions that one reading of the model calls a
+// defence and the other does not, or nothing when there is none.
+func doubtfulSection(outcomes []pipeline.Outcome) string {
+	if len(outcomes) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## Funciones de propósito dudoso\n\n")
+	b.WriteString("El modelo dijo primero que eran defensas y, al preguntarle de otra forma, no lo confirmó. No se cuentan como defensas ni como rotas: una persona debe decidir.\n\n")
+	b.WriteString("| Función | Archivo | Segunda lectura |\n|---|---|---|\n")
+	for _, o := range outcomes {
+		doubt := o.Doubt
+		if doubt == "the second question had no answer" {
+			doubt = "no hubo respuesta a la segunda pregunta"
+		}
+		fmt.Fprintf(&b, "| %s | %s:%d-%d | %s |\n", o.Function, o.Path, o.StartLine, o.EndLine, strings.ReplaceAll(strings.Join(strings.Fields(doubt), " "), "|", "\\|"))
+	}
+	b.WriteString("\n")
+	return b.String()
 }

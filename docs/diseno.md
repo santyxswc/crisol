@@ -37,6 +37,14 @@ leer una función y decir para qué la escribió su autor, cómo se la llama y,
 si está rota, proponer un arreglo. Nunca descarta una alarma y nunca
 aprueba un arreglo. Las dos cosas las decide una prueba que se puede repetir.
 
+Para qué fue escrita una función tampoco se toma de una sola respuesta. El
+modelo lee también el comentario que el autor dejó encima y copia las palabras
+que lo muestran; si esas palabras no están en el código, se descartan. Cuando
+una defensa no cumple, se le pregunta otra vez y de otra forma para qué se
+escribió. Si las dos lecturas no coinciden, la función sale como dudosa y no
+como rota. Además se le pasan textos inofensivos, como dos líneas o una
+dirección: si con ellos ya escribe etiquetas propias, esta prueba no la juzga.
+
 ## Las piezas
 
 ```
