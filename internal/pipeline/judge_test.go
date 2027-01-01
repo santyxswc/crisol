@@ -166,7 +166,7 @@ func TestSameValue(t *testing.T) {
 		{`"5 < 6"`, `"5  6"`, false},
 		{`5 < 6`, `5 \u003C 6`, false},
 	} {
-		if got := sameValue(tt.a, tt.b); got != tt.want {
+		if got := sameValue(tt.a, tt.b, false); got != tt.want {
 			t.Errorf("sameValue(%s, %s) = %v", tt.a, tt.b, got)
 		}
 	}
@@ -394,6 +394,27 @@ func TestShowing(t *testing.T) {
 	} {
 		if a, b := showing(tt.place, tt.better), showing(tt.place, tt.out); a <= b {
 			t.Errorf("%s: %q shows %d and %q shows %d", tt.place, tt.better, a, tt.out, b)
+		}
+	}
+}
+
+// TestSameValueInString: two ways to write one JavaScript text are the same text.
+func TestSameValueInString(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		a, b     string
+		inString bool
+		want     bool
+	}{
+		{`"<"`, `"\u003C"`, false, true},
+		{`it\'s\n`, `it\x27s\u000a`, true, true},
+		{`it\'s`, `it\x27s`, false, false},
+		{`a\\b`, `ab`, true, false},
+		{`a\/b`, `a/b`, true, true},
+		{`it\'s`, `its`, true, false},
+	} {
+		if got := sameValue(tt.a, tt.b, tt.inString); got != tt.want {
+			t.Errorf("sameValue(%q, %q, %v) = %v", tt.a, tt.b, tt.inString, got)
 		}
 	}
 }
