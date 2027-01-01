@@ -76,6 +76,9 @@ func TestCheckScriptValue(t *testing.T) {
 		{"a harmless word", "zqxj7", false}, // the name of nothing: it runs nothing
 		{"nothing", "", false},
 		{"a date", "2026-12-31", false},
+		{"a tag without its signs", "img srcx onerroralert1", false},
+		{"a call without parentheses", "+{valueOf:alert}", true},
+		{"a comment", "a /*", true},
 		{"a call", "alert(1)", true},
 		{"a call between signs", "+alert(1)+x", true},
 		{"a call with a template", "alert`1`", true},

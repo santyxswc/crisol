@@ -118,7 +118,8 @@ que no se ve desde ahí, y el lugar es desconocido.
 
 El valor completo es el de `var a = <?= json_encode($x) ?>;`: el código espera
 ahí un valor y lo que sigue cierra la expresión. Lo que se escribe tiene que
-ser un solo valor literal, con sus propias comillas. Una función hecha para
+ser un solo valor literal, con sus propias comillas, o palabras y números
+sueltos, que no ejecutan nada. Una función hecha para
 HTML no sirve en ese lugar: `alert(1)` no tiene ningún carácter que ella cambie.
 En ese caso Crisol lo muestra y no propone un arreglo de la función, porque lo
 que hay que cambiar es el uso.
