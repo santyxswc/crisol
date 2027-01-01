@@ -165,30 +165,41 @@ func TestSummarySentenceSingularPlural(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name         string
-		tested       int
-		resists      int
-		broken       int
-		fixes        int
+		s            pipeline.Summary
 		wantContains string
 		notContains  string
 	}{
 		{
-			name: "one of each", tested: 3, resists: 1, broken: 1, fixes: 1,
-			wantContains: "Se pusieron a prueba 3 defensas propias del proyecto: 1 resiste, 1 se rompe y 1 tiene un arreglo comprobado",
+			name:         "one of each, singular and plural mixed",
+			s:            pipeline.Summary{DefensasProbadas: 3, Cumplen: 1, Parciales: 1, Fallan: 1, Reparadas: 1},
+			wantContains: "Se pusieron a prueba 3 defensas propias del proyecto: 1 cumple, 1 cumple a medias y 1 no cumple. 1 tiene un arreglo que pasó los mismos ataques.",
 		},
 		{
-			name: "many", tested: 50, resists: 40, broken: 8, fixes: 2,
-			wantContains: "Se pusieron a prueba 50 defensas propias del proyecto: 40 resisten, 8 se rompen y 2 tienen un arreglo comprobado",
+			name:         "many",
+			s:            pipeline.Summary{DefensasProbadas: 50, Cumplen: 40, Parciales: 6, Fallan: 4, Reparadas: 2},
+			wantContains: "Se pusieron a prueba 50 defensas propias del proyecto: 40 cumplen, 6 cumplen a medias y 4 no cumplen. 2 tienen un arreglo que pasó los mismos ataques.",
 		},
 		{
-			name: "one defence resists", tested: 1, resists: 1, broken: 0, fixes: 0,
-			wantContains: "Se pusieron a prueba 1 defensa propia del proyecto: 1 resiste, 0 se rompen",
+			name:         "one defence holds, zero parts dropped but the holds number stays",
+			s:            pipeline.Summary{DefensasProbadas: 1, Cumplen: 1},
+			wantContains: "Se puso a prueba 1 defensa propia del proyecto: 1 cumple.",
+			notContains:  "cumple a medias",
+		},
+		{
+			name:         "none holds still shows its zero",
+			s:            pipeline.Summary{DefensasProbadas: 2, Fallan: 2},
+			wantContains: "0 cumplen y 2 no cumplen",
+		},
+		{
+			name:        "no fixes means no fix sentence",
+			s:           pipeline.Summary{DefensasProbadas: 2, Fallan: 1, Parciales: 1},
+			notContains: "arreglo que pasó",
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := summarySentence(tc.tested, tc.resists, tc.broken, 0, tc.fixes)
+			got := summarySentence(tc.s)
 			if !strings.Contains(got, tc.wantContains) {
 				t.Errorf("summarySentence() = %q, want it to contain %q", got, tc.wantContains)
 			}
@@ -197,6 +208,28 @@ func TestSummarySentenceSingularPlural(t *testing.T) {
 			}
 		})
 	}
+}
+
+// holdsOutcome returns an html-escaper outcome that holds its purpose and
+// resists where the project uses it.
+func holdsOutcome() pipeline.Outcome {
+	o := pipeline.Outcome{
+		Function: "limpiar", Path: "lib.php", StartLine: 1, EndLine: 2,
+		Status: "resists",
+		Places: []facts.PlaceVerdict{
+			{Place: "html-body", Resists: true, Inputs: 23543, Used: true},
+			{Place: "attr-double", Resists: true, Inputs: 23543, Used: true},
+			{Place: "attr-single", Resists: true, Inputs: 23543, Used: true},
+		},
+	}
+	o.Description.Class = "html-escaper"
+	return o
+}
+
+// setClass returns the outcome with its model class replaced.
+func setClass(o pipeline.Outcome, class string) pipeline.Outcome {
+	o.Description.Class = class
+	return o
 }
 
 func TestDangerSentencesForAllPlaces(t *testing.T) {
@@ -224,12 +257,9 @@ func TestFiftyFunctionsRender(t *testing.T) {
 	t.Parallel()
 	var outcomes []pipeline.Outcome
 	for i := 0; i < 50; i++ {
-		outcomes = append(outcomes, pipeline.Outcome{
-			Function: "func" + strings.Repeat("x", i%7), Path: "lib.php", Status: "resists",
-			Places: []facts.PlaceVerdict{
-				{Place: "html-body", Resists: true, Inputs: 23543, Used: true},
-			},
-		})
+		o := holdsOutcome()
+		o.Function = "func" + strings.Repeat("x", i%7)
+		outcomes = append(outcomes, o)
 	}
 	doc := mustParse(t, pipeline.Result{Outcomes: outcomes})
 	page := string(mustRender(t, pipeline.Result{Outcomes: outcomes}))

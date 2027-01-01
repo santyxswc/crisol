@@ -118,6 +118,14 @@ func notRun(code, reason string) *halt {
 	return &halt{status: "not-run", code: code, reason: reason}
 }
 
+// runFailed returns the halt of a run that ended before any input was tried.
+func runFailed(err error) *halt {
+	if strings.Contains(err.Error(), "Cannot redeclare") {
+		return notRun("builtin-name", "PHP already has a function with this name, so the one of the project cannot be loaded")
+	}
+	return notRun("errors", fmt.Sprintf("bench run error: %v", err))
+}
+
 // clone returns a copy of the subject that pieces can be added to without
 // changing the original.
 func (s subject) clone() subject {

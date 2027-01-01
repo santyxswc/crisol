@@ -161,12 +161,12 @@ func paramName(source string, index int) string {
 // code fences and prose around the object.
 func parseDescription(raw string) (descriptionJSON, error) {
 	start := strings.Index(raw, "{")
-	end := strings.LastIndex(raw, "}")
-	if start == -1 || end == -1 || end < start {
+	if start == -1 {
 		return descriptionJSON{}, fmt.Errorf("propose: describe answer contains no JSON object: %q", truncateRunes(raw, 200))
 	}
 	var d descriptionJSON
-	if err := json.Unmarshal([]byte(raw[start:end+1]), &d); err != nil {
+	// Only the first object is read: some models go on writing after it.
+	if err := json.NewDecoder(strings.NewReader(raw[start:])).Decode(&d); err != nil {
 		return descriptionJSON{}, fmt.Errorf("propose: decode describe answer: %w", err)
 	}
 	return d, nil

@@ -14,7 +14,7 @@ import (
 // PurposeResult holds the judgement of a function against its declared purpose
 // and the place verdict that shows the failure (if any).
 type PurposeResult struct {
-	Purpose string             // "holds", "fails", "partial", "other", or ""
+	Purpose string             // "holds", "fails", "partial", "misused", "other", or ""
 	Verdict facts.PlaceVerdict // the first broken place of the purpose places, empty when Purpose is "holds" or ""
 }
 
@@ -33,6 +33,12 @@ func Purpose(o Outcome) PurposeResult {
 	}
 	if o.Description.Class == "" || o.Description.Class == "none" || o.Description.Class == "insufficient" || o.Description.Class == ClassUntold {
 		return PurposeResult{Purpose: ""}
+	}
+
+	// What it returned proves that it was not written for HTML or JavaScript,
+	// whatever the model says.
+	if o.Untouched {
+		return PurposeResult{Purpose: "other"}
 	}
 
 	// Helper to get a verdict by place
@@ -90,6 +96,16 @@ func Purpose(o Outcome) PurposeResult {
 		return PurposeResult{Purpose: "partial", Verdict: scriptS}
 	}
 
+	// Written for something else, but the project trusts it in a place where
+	// it breaks.
+	if o.Status == "broken" {
+		for _, v := range o.Places {
+			if v.Used && !v.Resists {
+				return PurposeResult{Purpose: "misused", Verdict: v}
+			}
+		}
+	}
+
 	// any other class
 	return PurposeResult{Purpose: "other"}
 }
@@ -119,10 +135,13 @@ type Summary struct {
 	Cumplen            int `json:"cumplen"`
 	Parciales          int `json:"parciales"`
 	Fallan             int `json:"fallan"`
-	OtroProposito      int `json:"otro_proposito"`
-	Reparadas          int `json:"reparadas"`
-	NoDefensas         int `json:"no_defensas"`
-	SinEjecutar        int `json:"sin_ejecutar"`
+	// MalUsadas are functions written for something else, such as a query,
+	// that the project uses in a place of the page where they break.
+	MalUsadas     int `json:"mal_usadas"`
+	OtroProposito int `json:"otro_proposito"`
+	Reparadas     int `json:"reparadas"`
+	NoDefensas    int `json:"no_defensas"`
+	SinEjecutar   int `json:"sin_ejecutar"`
 	// AtaquesPorDefensa is how many attacks each tested defence received.
 	AtaquesPorDefensa int `json:"ataques_por_defensa"`
 }
@@ -147,13 +166,15 @@ func Summarize(res Result) Summary {
 				s.Parciales++
 			} else if pr.Purpose == "fails" {
 				s.Fallan++
+			} else if pr.Purpose == "misused" {
+				s.MalUsadas++
 			} else if pr.Purpose == "other" {
 				s.OtroProposito++
 			}
 			for _, p := range o.Places {
 				s.AtaquesPorDefensa = max(s.AtaquesPorDefensa, p.Inputs)
 			}
-			if o.Fix != nil && o.Fix.Accepted {
+			if o.Fix != nil && o.Fix.Accepted && pr.Purpose != "other" {
 				s.Reparadas++
 			}
 		} else if o.Status == "not-a-defence" {

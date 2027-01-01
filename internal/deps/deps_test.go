@@ -666,3 +666,106 @@ class Html
 		t.Errorf("static method Html::clean: %v", err)
 	}
 }
+
+func TestDeclared(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	content := `<?php
+function zeta($x) {
+    return $x;
+}
+function alpha($x) {
+    return htmlspecialchars($x);
+}
+class Util {
+    public static function limpiar($x) {
+        return strip_tags($x);
+    }
+    private function hidden($x) {
+        return $x;
+    }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "a.php"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A second file so that the order by path can be checked.
+	if err := os.WriteFile(filepath.Join(dir, "b.php"), []byte("<?php\nfunction b_func($x) {\n    return $x;\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	idx, err := Index(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	functions, methods := idx.Declared()
+	gotFuncs := make([]string, 0, len(functions))
+	for _, f := range functions {
+		gotFuncs = append(gotFuncs, f.Name)
+		if f.Decl.StartLine <= 0 || f.Decl.EndLine < f.Decl.StartLine {
+			t.Errorf("%s: lines not filled: %d-%d", f.Name, f.Decl.StartLine, f.Decl.EndLine)
+		}
+		if !strings.Contains(f.Decl.Source, f.Name) {
+			t.Errorf("%s: source does not carry the name: %q", f.Name, f.Decl.Source)
+		}
+	}
+	// Order by path, line, name: a.php before b.php, zeta (line 2) before
+	// alpha (line 6).
+	wantFuncs := []string{"zeta", "alpha", "b_func"}
+	if len(gotFuncs) != len(wantFuncs) {
+		t.Fatalf("functions = %v, want %v", gotFuncs, wantFuncs)
+	}
+	for i, w := range wantFuncs {
+		if gotFuncs[i] != w {
+			t.Errorf("functions[%d] = %q, want %q", i, gotFuncs[i], w)
+		}
+	}
+
+	gotMethods := make([]string, 0, len(methods))
+	for _, m := range methods {
+		gotMethods = append(gotMethods, m.Class+"::"+m.Method)
+		if m.StartLine <= 0 || m.EndLine < m.StartLine {
+			t.Errorf("%s::%s: lines not filled: %d-%d", m.Class, m.Method, m.StartLine, m.EndLine)
+		}
+	}
+	// Both methods appear; the non-static one too: Declared lists them all.
+	wantMethods := []string{"Util::limpiar", "Util::hidden"}
+	if len(gotMethods) != len(wantMethods) {
+		t.Fatalf("methods = %v, want %v", gotMethods, wantMethods)
+	}
+	for i, w := range wantMethods {
+		if gotMethods[i] != w {
+			t.Errorf("methods[%d] = %q, want %q", i, gotMethods[i], w)
+		}
+	}
+}
+
+func TestDeclaredLineNumbers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	content := "<?php\n// first line\nfunction clean_input($x) {\n    return htmlspecialchars($x);\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "lib.php"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	idx, err := Index(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	functions, methods := idx.Declared()
+	if len(functions) != 1 || len(methods) != 0 {
+		t.Fatalf("functions = %d, methods = %d, want 1 and 0", len(functions), len(methods))
+	}
+	d := functions[0].Decl
+	// The declaration starts on the line of "function" and ends on its "}".
+	if d.StartLine != 3 || d.EndLine != 5 {
+		t.Errorf("lines = %d-%d, want 3-5", d.StartLine, d.EndLine)
+	}
+	lines := strings.Split(content, "\n")
+	if !strings.Contains(lines[d.StartLine-1], "function clean_input") {
+		t.Errorf("line %d does not start the declaration: %q", d.StartLine, lines[d.StartLine-1])
+	}
+	if strings.TrimSpace(lines[d.EndLine-1]) != "}" {
+		t.Errorf("line %d does not end the declaration: %q", d.EndLine, lines[d.EndLine-1])
+	}
+}

@@ -50,14 +50,17 @@ type placeBlock struct {
 	Danger  string // plain sentence about what that lets an attacker do
 }
 
-// brokenCard is one broken defence shown as a card.
+// brokenCard is one defence that does not fulfil its purpose, shown as a card.
 type brokenCard struct {
-	Name      string
-	Path      string
-	Lines     string
-	Places    []placeBlock
-	Fix       *fixView // nil when no accepted fix
-	Elsewhere []string // places where it would also break but the project does not use it
+	Name         string
+	Path         string
+	Lines        string
+	Label        string // "no cumple", "cumple a medias" or "se usa donde no sirve", empty when the purpose is unknown
+	UnknownPlace bool   // whether the place where the result is used is unknown
+	Places       []placeBlock
+	Verdict      *placeBlock // the purpose verdict that failed, when the status is not broken
+	Fix          *fixView    // nil when no accepted fix
+	Elsewhere    []string    // places where it would also break but the project does not use it
 }
 
 // resistRow is one row of the resisting defences table.
@@ -84,6 +87,8 @@ type pageData struct {
 	Broken      []brokenCard
 	Resists     []resistRow
 	HasResists  bool
+	Other       []string
+	HasOther    bool
 	Untested    []untestedGroup
 	HasUntested bool
 }
@@ -129,6 +134,8 @@ var reasonTexts = map[string]string{
 	"not-a-defence":      "un modelo de lenguaje juzgó que no fue escrita para limpiar datos",
 	"insufficient":       "no hubo información suficiente para clasificarla",
 	"not-run":            "no se pudo ejecutar",
+	"writes-markup":      "escribe etiquetas o comillas propias alrededor del dato, así que esta prueba no la puede juzgar",
+	"builtin-name":       "tiene el nombre de una función que PHP ya trae, así que no se puede cargar",
 }
 
 // HTML renders a self-contained Spanish HTML report of the pipeline results.
@@ -149,27 +156,23 @@ func HTML(res pipeline.Result, project string, when time.Time) ([]byte, error) {
 
 // buildPage computes all the numbers, cards and rows shown in the report.
 func buildPage(res pipeline.Result, project string, when time.Time) pageData {
-	var resistCount, brokenCount, unplacedCount, fixCount int
 	var brokenCards []brokenCard
 	var resistRows []resistRow
+	var other []string
 	groups := map[string][]string{}
 	var groupOrder []string
 
 	for _, o := range res.Outcomes {
-		switch o.Status {
-		case "resists":
-			resistCount++
+		pr := pipeline.Purpose(o)
+		switch {
+		case pr.Purpose == "other":
+			other = append(other, o.Function+" ("+o.Path+")")
+		case pr.Purpose == "fails" || pr.Purpose == "partial" || o.Status == "broken" ||
+			(o.Status == pipeline.StatusUnplaced && pr.Purpose != "holds"):
+			brokenCards = append(brokenCards, buildBrokenCard(o, pr))
+		case pr.Purpose == "holds":
 			resistRows = append(resistRows, buildResistRow(o))
-		case "broken":
-			brokenCount++
-			if o.Fix != nil && o.Fix.Accepted {
-				fixCount++
-			}
-			brokenCards = append(brokenCards, buildBrokenCard(o))
 		default:
-			if o.Status == pipeline.StatusUnplaced {
-				unplacedCount++
-			}
 			reason := untestedReason(o)
 			key := reason
 			if _, ok := groups[key]; !ok {
@@ -184,84 +187,84 @@ func buildPage(res pipeline.Result, project string, when time.Time) pageData {
 		untested = append(untested, untestedGroup{Reason: key, Functions: groups[key]})
 	}
 
-	// Only the functions that were really run count as put to the test.
-	tested := resistCount + brokenCount + unplacedCount
+	// The sentence and the large figures come from the pipeline summary.
+	sum := pipeline.Summarize(res)
 	data := pageData{
 		Project:     project,
 		When:        when.Format("2006-01-02 15:04"),
-		Sentence:    summarySentence(tested, resistCount, brokenCount, unplacedCount, fixCount),
-		Figures:     figures(tested, resistCount, brokenCount, fixCount, res.Outcomes),
+		Sentence:    summarySentence(sum),
+		Figures:     figures(sum),
 		Broken:      brokenCards,
 		Resists:     resistRows,
 		HasResists:  len(resistRows) > 0,
+		Other:       other,
+		HasOther:    len(other) > 0,
+		Untested:    untested,
 		HasUntested: len(untested) > 0,
 	}
 	return data
 }
 
-// summarySentence writes the one-sentence outcome with correct singular and plural.
-func summarySentence(tested, resistCount, brokenCount, unplacedCount, fixCount int) string {
-	if tested == 0 {
+// summarySentence writes the one-sentence outcome from the pipeline summary,
+// with correct singular and plural and without the parts that are 0.
+func summarySentence(s pipeline.Summary) string {
+	if s.DefensasProbadas == 0 {
 		return "No se puso a prueba ninguna defensa del proyecto, así que este informe no dice nada sobre ellas."
 	}
 	var b strings.Builder
-	defs := "defensas"
-	if tested == 1 {
-		defs = "defensa"
-	}
-	projectOf := "propias"
-	if tested == 1 {
-		projectOf = "propia"
-	}
-	fmt.Fprintf(&b, "Se pusieron a prueba %d %s %s del proyecto: ", tested, defs, projectOf)
-	if resistCount == 1 {
-		b.WriteString("1 resiste")
+	if s.DefensasProbadas == 1 {
+		b.WriteString("Se puso a prueba 1 defensa propia del proyecto: ")
 	} else {
-		fmt.Fprintf(&b, "%d resisten", resistCount)
+		fmt.Fprintf(&b, "Se pusieron a prueba %d defensas propias del proyecto: ", s.DefensasProbadas)
 	}
-	if brokenCount == 1 {
-		b.WriteString(", 1 se rompe")
+	parts := []string{countPhrase(s.Cumplen, "cumple", "cumplen")}
+	if s.Parciales > 0 {
+		parts = append(parts, countPhrase(s.Parciales, "cumple a medias", "cumplen a medias"))
+	}
+	if s.Fallan > 0 {
+		parts = append(parts, countPhrase(s.Fallan, "no cumple", "no cumplen"))
+	}
+	if s.MalUsadas > 0 {
+		parts = append(parts, countPhrase(s.MalUsadas, "se usa donde no sirve", "se usan donde no sirven"))
+	}
+	b.WriteString(joinAnd(parts))
+	if s.Reparadas == 1 {
+		b.WriteString(". 1 tiene un arreglo que pasó los mismos ataques.")
+	} else if s.Reparadas > 1 {
+		fmt.Fprintf(&b, ". %d tienen un arreglo que pasó los mismos ataques.", s.Reparadas)
 	} else {
-		fmt.Fprintf(&b, ", %d se rompen", brokenCount)
-	}
-	if unplacedCount == 1 {
-		b.WriteString(", de 1 no se sabe en qué lugar de la página se escribe su resultado")
-	} else if unplacedCount > 1 {
-		fmt.Fprintf(&b, ", de %d no se sabe en qué lugar de la página se escribe su resultado", unplacedCount)
-	}
-	if fixCount == 1 {
-		b.WriteString(" y 1 tiene un arreglo comprobado que pasó las mismas pruebas de ataque.")
-	} else if fixCount > 1 {
-		fmt.Fprintf(&b, " y %d tienen un arreglo comprobado que pasó las mismas pruebas de ataque.", fixCount)
-	} else {
-		b.WriteString(" y ninguna tiene un arreglo comprobado.")
+		b.WriteString(".")
 	}
 	return b.String()
 }
 
-// figures builds the large figures shown at the top of the page.
-func figures(tested, resistCount, brokenCount, fixCount int, outcomes []pipeline.Outcome) []figure {
-	attacks := maxInputs(outcomes)
-	return []figure{
-		{Label: "defensas probadas", Value: formatInt(tested)},
-		{Label: "resisten", Value: formatInt(resistCount)},
-		{Label: "rotas", Value: formatInt(brokenCount)},
-		{Label: "con arreglo comprobado", Value: formatInt(fixCount)},
-		{Label: "ataques por función", Value: formatInt(attacks)},
+// countPhrase writes "1 cumple" or "N cumplen" with the right singular or plural.
+func countPhrase(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
 	}
+	return fmt.Sprintf("%d %s", n, many)
 }
 
-// maxInputs returns the largest number of inputs run for any verdict.
-func maxInputs(outcomes []pipeline.Outcome) int {
-	max := 0
-	for _, o := range outcomes {
-		for _, p := range o.Places {
-			if p.Inputs > max {
-				max = p.Inputs
-			}
-		}
+// joinAnd joins the parts with commas and a final "y".
+func joinAnd(parts []string) string {
+	if len(parts) == 1 {
+		return parts[0]
 	}
-	return max
+	return strings.Join(parts[:len(parts)-1], ", ") + " y " + parts[len(parts)-1]
+}
+
+// figures builds the large figures shown at the top of the page from the pipeline summary.
+func figures(s pipeline.Summary) []figure {
+	return []figure{
+		{Label: "defensas probadas", Value: formatInt(s.DefensasProbadas)},
+		{Label: "cumplen", Value: formatInt(s.Cumplen)},
+		{Label: "cumplen a medias", Value: formatInt(s.Parciales)},
+		{Label: "no cumplen", Value: formatInt(s.Fallan)},
+		{Label: "usadas donde no sirven", Value: formatInt(s.MalUsadas)},
+		{Label: "con arreglo comprobado", Value: formatInt(s.Reparadas)},
+		{Label: "ataques por defensa", Value: formatInt(s.AtaquesPorDefensa)},
+	}
 }
 
 // formatInt renders a number with dots as thousand separators, in Spanish style.
@@ -279,13 +282,52 @@ func formatInt(n int) string {
 	return strings.Join(parts, ".")
 }
 
-// buildBrokenCard turns one broken outcome into a card for the page.
-func buildBrokenCard(o pipeline.Outcome) brokenCard {
+// buildBrokenCard turns one outcome into a card for the page. When the status
+// is broken it shows the broken used places as before; otherwise it shows the
+// purpose verdict that failed, and when the place of use is unknown it says so.
+func buildBrokenCard(o pipeline.Outcome, pr pipeline.PurposeResult) brokenCard {
 	card := brokenCard{
 		Name:  o.Function,
 		Path:  o.Path,
 		Lines: fmt.Sprintf("%d–%d", o.StartLine, o.EndLine),
 	}
+	switch pr.Purpose {
+	case "fails":
+		card.Label = "no cumple"
+	case "partial":
+		card.Label = "cumple a medias"
+	case "misused":
+		card.Label = "se usa donde no sirve"
+	}
+	if o.Status == pipeline.StatusUnplaced {
+		card.UnknownPlace = true
+	} else if o.Status == "broken" {
+		fillBrokenPlaces(&card, o)
+	} else {
+		// The function resists where the project uses it but fails what it
+		// was written for: show the purpose verdict that broke.
+		v := pr.Verdict
+		card.Verdict = &placeBlock{
+			Label:   placeLabels[v.Place],
+			Broke:   true,
+			Summary: fmt.Sprintf("de %s entradas, %s la rompen", formatInt(v.Inputs), formatInt(v.Broken)),
+			Attack:  v.BrokenBy,
+			Output:  v.Output,
+			Danger:  dangerSentence(v.Place),
+		}
+	}
+	if o.Fix != nil && o.Fix.Accepted {
+		card.Fix = &fixView{
+			Source:   strings.TrimSpace(o.Fix.Source),
+			Accepted: true,
+			Changes:  fixChangesSentence(o.Fix),
+		}
+	}
+	return card
+}
+
+// fillBrokenPlaces fills the card with one block per used place of a broken outcome.
+func fillBrokenPlaces(card *brokenCard, o pipeline.Outcome) {
 	var elsewhere []string
 	for _, p := range o.Places {
 		if p.Place == "unknown" {
@@ -311,14 +353,6 @@ func buildBrokenCard(o pipeline.Outcome) brokenCard {
 		card.Places = append(card.Places, block)
 	}
 	card.Elsewhere = elsewhere
-	if o.Fix != nil && o.Fix.Accepted {
-		card.Fix = &fixView{
-			Source:   strings.TrimSpace(o.Fix.Source),
-			Accepted: true,
-			Changes:  fixChangesSentence(o.Fix),
-		}
-	}
-	return card
 }
 
 // dangerSentence returns the plain sentence for one place, saying so when the
