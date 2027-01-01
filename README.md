@@ -140,7 +140,8 @@ bin/crisol places -sink-php /ruta/a/sink-php examples/tienda
 `crisol compare` tampoco prueba nada: pregunta al modelo, función por
 función, si su resultado es seguro en cada lugar, y compara sus respuestas con
 lo que la ejecución ya comprobó. Cuenta acuerdos, falsos seguros (el modelo
-dijo seguro y un ataque rompió) y falsas alarmas.
+dijo seguro y un ataque rompió) y falsas alarmas. Entran todas las funciones
+probadas, también las que ninguna alarma nombra (`check -all`).
 
 ```bash
 bin/crisol compare -facts .crisol/facts.json examples/tienda
@@ -153,7 +154,9 @@ bin/crisol compare -facts .crisol/facts.json examples/tienda
 | `-cache` | Directorio donde se guardan las respuestas del modelo; en una segunda ejecución sobre el mismo código se reutilizan sin llamar al modelo. Con `-offline` no hace falta red ni clave, solo `CRISOL_LLM_MODEL`. |
 
 En la carpeta de resultados de `check` quedan `informe.md`, `facts.json` (lo
-comprobado, con la huella del código de cada función), `rules/crisol.yaml`
+comprobado, con la huella del código de cada función), `audited.json` (lo mismo
+de las funciones que ninguna alarma nombra, de las que no sale ninguna regla),
+`rules/crisol.yaml`
 (las reglas para sink-php) y `crisol.log`. Con `-repair`, en `parches/` quedan
 parches propuestos: pasaron las mismas pruebas que la función rota, pero son
 solo propuestas, que una persona revisa y aplica con `git apply`; Crisol nunca

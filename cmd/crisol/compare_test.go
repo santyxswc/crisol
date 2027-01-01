@@ -17,6 +17,7 @@ import (
 
 	"github.com/santyxswc/crisol/internal/facts"
 	"github.com/santyxswc/crisol/internal/llm"
+	"github.com/santyxswc/crisol/internal/pipeline"
 )
 
 // fakeChatter answers every call with the queued replies, in order.
@@ -112,6 +113,23 @@ func TestCompareRunWritesReports(t *testing.T) {
 	}
 	if model.calls != 1 {
 		t.Errorf("asked %d times, want 1", model.calls)
+	}
+}
+
+// TestCompareRunReadsTheAudit checks that the functions that no alarm names,
+// whose verdicts are in a file of their own, are compared too.
+func TestCompareRunReadsTheAudit(t *testing.T) {
+	t.Parallel()
+	root, factsPath, _ := setupCompare(t, "<?php function clean($x) { return strip_tags($x); }")
+	if err := os.Rename(factsPath, filepath.Join(filepath.Dir(factsPath), pipeline.AuditedFile)); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if code := runCompare([]string{"-facts", factsPath, root}, &out, &fakeChatter{replies: []string{safeReply()}}); code != 0 {
+		t.Fatalf("exit = %d, out = %s", code, out.String())
+	}
+	if !strings.Contains(out.String(), "Falsos seguros: 1") {
+		t.Errorf("summary lacks the count: %s", out.String())
 	}
 }
 

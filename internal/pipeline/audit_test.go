@@ -20,6 +20,7 @@ import (
 	"github.com/santyxswc/crisol/internal/bench"
 	"github.com/santyxswc/crisol/internal/deps"
 	"github.com/santyxswc/crisol/internal/engine"
+	"github.com/santyxswc/crisol/internal/facts"
 	"github.com/santyxswc/crisol/internal/llm"
 	"github.com/santyxswc/crisol/internal/propose"
 )
@@ -366,6 +367,16 @@ func TestRun_AllAddsAuditedButSilencesNothing(t *testing.T) {
 	}
 	if audited.Param != 0 {
 		t.Errorf("audited param = %d, want 0", audited.Param)
+	}
+	// Its verdicts are kept, but not among the facts that rules come from.
+	for name, want := range map[string]string{"facts.json": "clean_input", AuditedFile: "sanitize_text"} {
+		kept, err := facts.Load(filepath.Join(filepath.Dir(with.FactsFile), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(kept.Facts) != 1 || kept.Facts[0].Function != want || len(kept.Facts[0].Places) == 0 {
+			t.Errorf("%s holds %+v, want only %s", name, kept.Facts, want)
+		}
 	}
 	if audited.Status != StatusUnplaced {
 		t.Errorf("audited status = %q, want %q", audited.Status, StatusUnplaced)
