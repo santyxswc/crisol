@@ -86,10 +86,10 @@ nombres no se publican: una defensa floja no prueba que una página sea vulnerab
 | Con un arreglo que pasó los mismos 24 431 ataques | 32 de las 33 que fallan |
 | Alarmas del analizador silenciadas | ninguna |
 
-¿Basta con preguntarle al modelo? En 16 aplicaciones se le preguntó por 125
-funciones sin ejecutarlas, lugar por lugar. En 28 dijo que al menos un lugar era
+¿Basta con preguntarle al modelo? En 18 aplicaciones se le preguntó por 141
+funciones sin ejecutarlas, lugar por lugar. En 30 dijo que al menos un lugar era
 seguro y un ataque lo rompía. En el cuerpo y en los atributos entre comillas casi
-no se equivoca (2 veces en 375 respuestas); falla sobre todo dentro de
+no se equivoca (2 veces en 423 respuestas); falla sobre todo dentro de
 JavaScript y en los atributos sin comillas.
 
 ## Uso
