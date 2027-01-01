@@ -106,7 +106,7 @@ func TestMarkdown_Deterministic(t *testing.T) {
 		"atributo con comillas dobles",
 		"## Lo que no se pudo probar",
 		"Helper::clean",
-		"método no probado aún",
+		"método abstracto o que no se puede ejecutar solo",
 		"Una defensa que resiste lo hizo frente a estas entradas de prueba",
 	}
 	for _, check := range checks {
