@@ -709,6 +709,8 @@ type textRunner struct{}
 func (textRunner) Run(ctx context.Context, job bench.Job) (bench.Result, error) {
 	act := htmlEscapeNoQuotes
 	switch {
+	case strings.Contains(job.Source, "md5"):
+		act = func(string) string { return "d41d8cd98f00b204e9800998ecf8427e" }
 	case strings.Contains(job.Source, "str_replace"):
 		act = func(s string) string { return htmlEscapeQuotes(strings.ReplaceAll(s, ".", "")) }
 	case strings.Contains(job.Source, "ENT_QUOTES"):
@@ -741,6 +743,7 @@ func TestRepair_LeastChange(t *testing.T) {
 	const (
 		drops = "function clean_input($x) {\n    return htmlspecialchars(str_replace('.', '', $x), ENT_QUOTES);\n}"
 		good  = "function clean_input($x) {\n    return htmlspecialchars($x, ENT_QUOTES);\n}"
+		other = "function clean_input($x) {\n    return md5($x);\n}"
 	)
 	for _, tt := range []struct {
 		name  string
@@ -749,6 +752,7 @@ func TestRepair_LeastChange(t *testing.T) {
 		round int
 	}{
 		{"the second changes nothing", []string{drops, good}, good, 2},
+		{"the first is another function", []string{other, drops}, drops, 2},
 		{"both change texts", []string{drops, drops}, drops, 1},
 		{"the first changes nothing", []string{good, drops}, good, 1},
 	} {

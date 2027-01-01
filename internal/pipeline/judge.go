@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -55,9 +56,33 @@ func writesValue(outputs []bench.Output) bool {
 	return strings.ContainsAny(out, `"'`) && !oracle.Check(place.ScriptValue, out).Broken
 }
 
+// jsCode matches an escape of a JavaScript string: the code of a character, or a
+// backslash before any other one.
+var jsCode = regexp.MustCompile(`(?s)\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|(.))`)
+
+// jsText returns the text that a JavaScript string with this inside has.
+func jsText(s string) string {
+	named := map[string]string{"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", "v": "\v", "0": "\x00", "\n": ""}
+	return jsCode.ReplaceAllStringFunc(s, func(code string) string {
+		m := jsCode.FindStringSubmatch(code)
+		if digits := m[1] + m[2]; digits != "" {
+			n, _ := strconv.ParseUint(digits, 16, 32)
+			return string(rune(n))
+		}
+		if c, ok := named[m[3]]; ok {
+			return c
+		}
+		return m[3]
+	})
+}
+
 // sameValue reports whether two texts are the same JavaScript value written in
-// two ways, as "<" and "\u003C" are.
-func sameValue(a, b string) bool {
+// two ways, as "<" and "\u003C" are. The value may come with its quotes or, for
+// one that escapes JavaScript, be the inside of a string.
+func sameValue(a, b string, inString bool) bool {
+	if inString && jsText(a) == jsText(b) {
+		return true
+	}
 	var x, y any
 	return json.Unmarshal([]byte(a), &x) == nil && json.Unmarshal([]byte(b), &y) == nil && reflect.DeepEqual(x, y)
 }

@@ -1162,10 +1162,12 @@ func attemptRepair(
 		}
 		fix.Round = round
 		fix.Source = fixedSource
-		if best == nil || fix.VisibleChanges() < best.VisibleChanges() {
+		// One that changes most of the normal texts is another function.
+		useful := 2*fix.VisibleChanges() <= len(attack.Benign())
+		if useful && (best == nil || fix.VisibleChanges() < best.VisibleChanges()) {
 			best = fix
 		}
-		if best.VisibleChanges() == 0 {
+		if best != nil && best.VisibleChanges() == 0 {
 			break
 		}
 		previousSource, failure = fixedSource, changedTexts(fix)
@@ -1293,7 +1295,7 @@ func testBenign(
 			if origVal != fixVal {
 				tried++
 				visible := !hasHTMLPlace || html.UnescapeString(origVal) != html.UnescapeString(fixVal)
-				if sameValue(origVal, fixVal) {
+				if sameValue(origVal, fixVal, desc.Class == "js-escaper") {
 					visible = false
 				}
 				changes = append(changes, Change{

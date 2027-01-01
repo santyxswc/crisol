@@ -251,15 +251,17 @@ También se pide un arreglo para la defensa que no se rompe donde se usa hoy per
 no cumple del todo aquello para lo que fue escrita: quien la use mañana en un
 atributo entre comillas simples confiará en ella. El arreglo tiene que resistir
 en los lugares de uso y en los tres básicos de una página: el cuerpo y los
-atributos entre comillas dobles y simples.
+atributos entre comillas dobles y simples. A una función hecha para JavaScript
+solo se le piden los suyos.
 
 Un arreglo que resiste puede cambiar lo que ven los usuarios. Crisol
 compara la función original y la corregida sobre 220 textos normales
 (nombres, direcciones, precios, frases con tildes y signos) y lista los
-que se verían distinto en la página. Si hay alguno, se los muestra al modelo y le
-pide otro arreglo que no los toque. Al final se queda con el que menos cambia.
-El arreglo nunca se aplica solo: es
-una propuesta para que una persona la revise.
+que se verían distinto en la página. Si hay alguno, se los muestra al modelo y
+le pide otro arreglo que no los toque. Al final se queda con el que menos
+cambia, y descarta el que cambia más de la mitad, porque ya es otra función.
+El arreglo nunca se aplica solo: es una propuesta para que una persona la
+revise.
 
 ### Los hechos
 
