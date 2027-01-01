@@ -89,6 +89,20 @@ func classifyError(text string) missingPiece {
 	return piece
 }
 
+// undefinedConstantMsg is the message of PHP for a constant that does not
+// exist. The one of a class constant has no quotes and does not match.
+var undefinedConstantMsg = regexp.MustCompile(`^Undefined constant "(.+)"$`)
+
+// undefinedConstantName takes the name of a bare constant out of the message
+// of PHP for one that is not defined.
+func undefinedConstantName(message string) (string, bool) {
+	m := undefinedConstantMsg.FindStringSubmatch(message)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
 // firstMissing returns the first missing piece that the outputs of a run, or
 // the way it died, speak of.
 func firstMissing(result bench.Result) missingPiece {
@@ -162,6 +176,20 @@ func (s *subject) add(piece missingPiece, idx *deps.Idx) *halt {
 			}
 		}
 	case missingValue:
+		// A constant of the project that PHP does not find is given its
+		// literal value, when the project gives it one everywhere.
+		if name, ok := undefinedConstantName(piece.message); ok {
+			if konst, ok := idx.Constant(name); ok {
+				if !slices.Contains(s.added, "const "+name) && len(s.added) < maxAdded {
+					s.added = append(s.added, "const "+name)
+					if s.prelude != "" {
+						s.prelude += "\n"
+					}
+					s.prelude += konst.Code
+					return nil
+				}
+			}
+		}
 		return notRun("needs-state", piece.message)
 	default:
 		return notRun("needs-class", piece.message)

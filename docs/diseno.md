@@ -140,8 +140,11 @@ función, un método, una clase, una constante, o una variable, una clave o una
 propiedad que la función lee y la prueba no tiene. Si lo que falta es una
 función, o un método estático de la misma clase, y el proyecto la declara una
 sola vez, se carga y se repite la prueba entera, porque puede que solo algunas
-entradas la llamen. En cualquier otro caso la función queda sin probar y el
-informe lo dice. Los arreglos propuestos se juzgan igual.
+entradas la llamen. Si lo que falta es una constante, se carga solo cuando el
+proyecto le da un valor escrito tal cual (un número, un texto, `true`, o
+constantes de PHP como `ENT_QUOTES`) y ese valor es el mismo en todas sus
+definiciones. En cualquier otro caso la función queda sin probar y el informe
+lo dice. Los arreglos propuestos se juzgan igual.
 
 Antes de ejecutar nada se lee el código de la función, y de cada una que se
 carga con ella. Si lee por su cuenta el estado del programa (`global`,
