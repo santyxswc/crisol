@@ -60,12 +60,21 @@ type descriptionJSON struct {
 // not contain $x or does not name the function, becomes Class
 // "insufficient" with the reason.
 func Describe(ctx context.Context, c llm.Chatter, in DescribeInput) (Description, error) {
-	prompt := describePrompt(in)
-	raw, err := c.Chat(ctx, []llm.Message{{Role: "user", Content: prompt}})
+	msgs := []llm.Message{{Role: "user", Content: describePrompt(in)}}
+	raw, err := c.Chat(ctx, msgs)
 	if err != nil {
 		return Description{}, fmt.Errorf("propose: describe: %w", err)
 	}
 	d, err := parseDescription(raw)
+	if err != nil {
+		// An answer that cannot be read is asked for once more.
+		msgs = append(msgs, llm.Message{Role: "assistant", Content: truncateRunes(raw, 2000)},
+			llm.Message{Role: "user", Content: "That answer could not be read. Answer again with the JSON object only, and no other text."})
+		if raw, err = c.Chat(ctx, msgs); err != nil {
+			return Description{}, fmt.Errorf("propose: describe: %w", err)
+		}
+		d, err = parseDescription(raw)
+	}
 	if err != nil {
 		return Description{}, err
 	}
@@ -160,16 +169,23 @@ func paramName(source string, index int) string {
 // parseDescription extracts the JSON object from the raw answer, tolerating
 // code fences and prose around the object.
 func parseDescription(raw string) (descriptionJSON, error) {
-	start := strings.Index(raw, "{")
-	if start == -1 {
-		return descriptionJSON{}, fmt.Errorf("propose: describe answer contains no JSON object: %q", truncateRunes(raw, 200))
+	err := fmt.Errorf("propose: describe answer contains no JSON object: %q", truncateRunes(raw, 200))
+	// The first object that reads well and says something is the answer: some
+	// models write braces before it, and some go on writing after it.
+	for at := range raw {
+		if raw[at] != '{' {
+			continue
+		}
+		var d descriptionJSON
+		decodeErr := json.NewDecoder(strings.NewReader(raw[at:])).Decode(&d)
+		if decodeErr == nil && d != (descriptionJSON{}) {
+			return d, nil
+		}
+		if decodeErr != nil {
+			err = fmt.Errorf("propose: decode describe answer: %w", decodeErr)
+		}
 	}
-	var d descriptionJSON
-	// Only the first object is read: some models go on writing after it.
-	if err := json.NewDecoder(strings.NewReader(raw[start:])).Decode(&d); err != nil {
-		return descriptionJSON{}, fmt.Errorf("propose: decode describe answer: %w", err)
-	}
-	return d, nil
+	return descriptionJSON{}, err
 }
 
 // sanitizeDescription enforces the class list and the call shape, rewriting

@@ -395,7 +395,8 @@ func TestDescribePromptNamesTheArgument(t *testing.T) {
 // write around the object does not spoil the answer.
 func TestParseDescriptionReadsTheFirstObject(t *testing.T) {
 	const object = `{"class":"html-escaper","call":"f($x)","reason":"uses } and {"}`
-	for _, raw := range []string{object, "```json\n" + object + "\n```", object + "\nNote: {x} is not used. }", object + "\n" + `{"class":"none"}`} {
+	for _, raw := range []string{object, "```json\n" + object + "\n```", object + "\nNote: {x} is not used. }", object + "\n" + `{"class":"none"}`,
+		"The body {I think} uses {} and then\n" + object} {
 		d, err := parseDescription(raw)
 		if err != nil || d.Class != "html-escaper" || d.Call != "f($x)" {
 			t.Errorf("%q: %+v, %v", raw, d, err)
@@ -405,5 +406,36 @@ func TestParseDescriptionReadsTheFirstObject(t *testing.T) {
 		if _, err := parseDescription(raw); err == nil {
 			t.Errorf("%q: want an error", raw)
 		}
+	}
+}
+
+// answers gives one prepared answer to each question, in order.
+type answers struct {
+	texts []string
+	asked [][]llm.Message
+}
+
+// Chat returns the next answer.
+func (a *answers) Chat(_ context.Context, msgs []llm.Message) (string, error) {
+	a.asked = append(a.asked, msgs)
+	if len(a.asked) > len(a.texts) {
+		return "", errors.New("one question too many")
+	}
+	return a.texts[len(a.asked)-1], nil
+}
+
+// TestDescribeAsksOnceMore checks that an answer that cannot be read is asked
+// for again, and only once.
+func TestDescribeAsksOnceMore(t *testing.T) {
+	t.Parallel()
+	in := DescribeInput{Function: "f", Source: "function f($x) { return $x; }"}
+	good := `{"class":"html-escaper","call":"f($x)","reason":"r"}`
+	model := &answers{texts: []string{"It escapes HTML.", good}}
+	if d, err := Describe(context.Background(), model, in); err != nil || d.Class != "html-escaper" || len(model.asked) != 2 {
+		t.Errorf("%+v, %v, %d questions", d, err, len(model.asked))
+	}
+	model = &answers{texts: []string{"no", "no", good}}
+	if _, err := Describe(context.Background(), model, in); err == nil || len(model.asked) != 2 {
+		t.Errorf("error = %v after %d questions, want an error after 2", err, len(model.asked))
 	}
 }

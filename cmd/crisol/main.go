@@ -15,10 +15,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/santyxswc/crisol/internal/bench"
 	"github.com/santyxswc/crisol/internal/llm"
+	"github.com/santyxswc/crisol/internal/patch"
 	"github.com/santyxswc/crisol/internal/pipeline"
 	"github.com/santyxswc/crisol/internal/report"
 	"github.com/santyxswc/crisol/internal/webreport"
@@ -188,6 +190,9 @@ func runCheck(args []string) int {
 		return 2
 	}
 
+	// Proposals of fixes as patches, for a person to review and apply.
+	writePatches(*outDir, projectDir, result.Outcomes)
+
 	summary := pipeline.Summarize(result)
 	data, err := json.MarshalIndent(summary, "", "  ")
 	if err == nil {
@@ -207,6 +212,69 @@ func runCheck(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// writePatches writes one patch per accepted fix into <outDir>/parches,
+// after removing the old *.patch files of that directory. A patch that
+// cannot be made is reported on stderr and does not stop the run.
+func writePatches(outDir, projectDir string, outcomes []pipeline.Outcome) {
+	patchDir := filepath.Join(outDir, "parches")
+	if old, err := filepath.Glob(filepath.Join(patchDir, "*.patch")); err == nil {
+		for _, p := range old {
+			if err := os.Remove(p); err != nil {
+				fmt.Fprintf(os.Stderr, "removing old patch %s: %v\n", p, err)
+			}
+		}
+	}
+	count := 0
+	for _, o := range outcomes {
+		if o.Fix == nil || !o.Fix.Accepted {
+			continue
+		}
+		count++
+		old, err := os.ReadFile(filepath.Join(projectDir, o.Path))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "leyendo %s para el parche de %s: %v\n", o.Path, o.Function, err)
+			count--
+			continue
+		}
+		diff, err := patch.Unified(o.Path, old, o.StartLine, o.EndLine, o.Fix.Source)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "parche de %s: %v\n", o.Function, err)
+			count--
+			continue
+		}
+		safe := sanitizeName(o.Function)
+		name := fmt.Sprintf("%02d-%s.patch", count, safe)
+		if err := os.MkdirAll(patchDir, 0o755); err != nil {
+			fmt.Fprintf(os.Stderr, "creando %s: %v\n", patchDir, err)
+			count--
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(patchDir, name), []byte(diff), 0o644); err != nil {
+			fmt.Fprintf(os.Stderr, "escribiendo %s: %v\n", name, err)
+			count--
+			continue
+		}
+	}
+	if count == 1 {
+		fmt.Printf("Parches listos para revisar y aplicar con git apply: 1 parche en %s\n", patchDir)
+	} else if count > 1 {
+		fmt.Printf("Parches listos para revisar y aplicar con git apply: %d parches en %s\n", count, patchDir)
+	}
+}
+
+// sanitizeName replaces every character outside [A-Za-z0-9_] with "-".
+func sanitizeName(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	return b.String()
 }
 
 // defenceLine says how the defences did against what they were written for.
