@@ -286,6 +286,18 @@ func (i *Idx) Declared() (functions []NamedDecl, methods []MethodDecl) {
 	return functions, methods
 }
 
+// ClassesWith returns how many classes of the project declare a method with a
+// name, so that a call to it on any object can be told.
+func (i *Idx) ClassesWith(method string) int {
+	n := 0
+	for key := range i.methods {
+		if _, name, _ := strings.Cut(key, "::"); name == strings.ToLower(method) {
+			n++
+		}
+	}
+	return n
+}
+
 var ErrNotFound = errors.New("function not found")
 var ErrAmbiguous = errors.New("multiple declarations found")
 

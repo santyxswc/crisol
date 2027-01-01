@@ -53,6 +53,11 @@ func findMisplaced(cfg Config, outcomes []Outcome, idx *deps.Idx) error {
 		}
 		tested[o.Function] = o
 		names = append(names, o.Function)
+		if _, method, ok := strings.Cut(o.Function, "::"); ok && o.ObjectMethod && idx.ClassesWith(method) == 1 {
+			name := "->" + method
+			tested[name] = o
+			names = append(names, name)
+		}
 	}
 	if len(names) == 0 {
 		return nil
@@ -77,6 +82,9 @@ func findMisplaced(cfg Config, outcomes []Outcome, idx *deps.Idx) error {
 		}
 		for _, u := range place.Uses(src, names, place.Options{FragmentsInBody: cfg.FragmentsInBody}) {
 			o := tested[u.Function]
+			if slices.ContainsFunc(o.Misplaced, func(p PlacedUse) bool { return p.Path == rel && p.Line == u.Line && p.Place == string(u.Place) }) {
+				continue
+			}
 			for _, v := range o.Places {
 				if v.Place == string(u.Place) && !v.Resists && !runsNoCode(v) {
 					o.Misplaced = append(o.Misplaced, PlacedUse{
