@@ -131,6 +131,7 @@ func TestWholeValue(t *testing.T) {
 		"hex tag, no place": {"js-escaper", nowhere, jsonWith("<", `\u003C`, ">", `\u003E`), StatusUnplaced, "holds", "", false},
 		"plain":             {"js-escaper", inScript, jsonWith("/", `\/`), "broken", "partial", "<!--<script>", true},
 		"unescaped slashes": {"js-escaper", nowhere, jsonWith(), StatusUnplaced, "fails", "</script>", true},
+		"strings, no code":  {"js-escaper", nowhere, strings.NewReplacer(`\`, `\\`, `'`, `\'`, `"`, `\"`, "</", `<\/`, "\n", `\n`, "\r", `\r`, "\u2028", " ", "\u2029", " ").Replace, StatusUnplaced, "partial", "+alert(1)+", true},
 		"html escaper":      {"html-escaper", inScript, html.EscapeString, "broken", "holds", "+alert(1)+", false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -179,6 +180,17 @@ func TestUntouchedIsNotAFailedEscaper(t *testing.T) {
 	o, _ := runActing(t, "html-escaper", func(s string) string { return strings.ReplaceAll(s, "\n", " ") })
 	if got := Purpose(o).Purpose; got != "other" || o.Status != "broken" {
 		t.Errorf("only line breaks: purpose %q, status %q", got, o.Status)
+	}
+	o, _ = runActing(t, "html-escaper", func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if r < ' ' || r > '~' {
+				return -1
+			}
+			return r
+		}, s)
+	})
+	if got := Purpose(o).Purpose; got != "other" {
+		t.Errorf("only ASCII: purpose %q", got)
 	}
 	o, _ = runActing(t, "html-escaper", func(s string) string {
 		if s = strings.ReplaceAll(s, "\n", " "); len(s) > 200 {
@@ -340,5 +352,29 @@ func TestEncodingCheckIsNotAnEscaper(t *testing.T) {
 	outputs[1].Value = "script"
 	if onlyBlanks(inputs, outputs) {
 		t.Error("a function that removes < is taken for one that does nothing")
+	}
+}
+
+// TestShowing checks that the attack that a reader understands goes before the
+// ones that only change the structure of the page or stop a script.
+func TestShowing(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		place       place.Place
+		better, out string
+	}{
+		{place.HTMLBody, "<script>alert(1)</script>", "<b>bold</b>"},
+		{place.AttrDouble, `" onmouseover="alert(1)`, `a href="javascript:alert(1)"k/a`},
+		{place.AttrSingle, `'&gt; autofocus onfocus='alert(1)`, `it's`},
+		{place.AttrUnquoted, "x onmouseover=alert(1)", "a b"},
+		{place.ScriptDouble, `";alert(1);//`, `\`},
+		{place.ScriptSingle, `\`, "a\nb"},
+		{place.ScriptSingle, `\\';alert(1)//`, `\';alert(1)//\`},
+		{place.ScriptValue, "+alert(1)+x", "&lt;b&gt;"},
+		{place.ScriptValue, "&lt;b&gt;", `"<!--<script>"`},
+	} {
+		if a, b := showing(tt.place, tt.better), showing(tt.place, tt.out); a <= b {
+			t.Errorf("%s: %q shows %d and %q shows %d", tt.place, tt.better, a, tt.out, b)
+		}
 	}
 }

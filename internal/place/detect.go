@@ -243,7 +243,7 @@ func harmless(text string, block *phpBlock, from, to int, pg page) bool {
 	if pg.state != stateText {
 		return !anyMatters(block.literalsIn(from, to), pg.special())
 	}
-	for _, c := range block.chains(text, from, to, false) {
+	for _, c := range block.chains(text, from, to, true) {
 		after := pg
 		if !after.write(c.parts, nil) || after.state != stateText || after.cut || after.foreign != pg.foreign {
 			return false

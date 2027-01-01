@@ -35,7 +35,10 @@ opinar: si una entrada rompe la función, la muestra; si ninguna de las
 5. Si resiste, Crisol escribe una regla para sink-php y sus alarmas dejan
    de salir. Si se rompe, el modelo propone un arreglo, que pasa por la
    misma prueba, y se listan los textos normales que cambiarían.
-6. El resultado es un informe de una página, en español.
+6. Crisol busca además los puntos del proyecto que confían en una defensa en
+   un lugar donde no sirve, como `htmlspecialchars` dentro de un `onclick`. El
+   analizador no avisa de ellos.
+7. El resultado es un informe en español, para quien mantiene la aplicación.
 
 El modelo propone y la ejecución decide. El modelo nunca descarta una
 alarma y ningún arreglo se aplica solo. El detalle está en
@@ -53,6 +56,7 @@ Se probaron 6 funciones: 4 resisten, 1 está rota y 1 tiene un arreglo que pasó
 1 función no fue escrita como defensa.
 Todas las funciones se pudieron probar.
 4 alarmas silenciadas, cada una revisada en su lugar.
+Defensas puestas a prueba: 5 (cumplen 2, a medias 2, no cumplen 0, escritas para otra cosa 1); con arreglo comprobado: 1.
 ```
 
 | Función | Qué encontró Crisol |

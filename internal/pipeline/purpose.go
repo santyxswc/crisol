@@ -7,8 +7,6 @@
 package pipeline
 
 import (
-	"strings"
-
 	"github.com/santyxswc/crisol/internal/facts"
 	"github.com/santyxswc/crisol/internal/place"
 )
@@ -93,7 +91,7 @@ func Purpose(o Outcome) PurposeResult {
 			return PurposeResult{Purpose: ""}
 		case v.Resists:
 			return PurposeResult{Purpose: "holds"}
-		case strings.Contains(v.Output, "<!--"):
+		case runsNoCode(v):
 			// No attack runs code. This one only keeps the script element
 			// from ending where it should.
 			return PurposeResult{Purpose: "partial", Verdict: v}
@@ -113,11 +111,11 @@ func Purpose(o Outcome) PurposeResult {
 		if scriptD.Resists && scriptS.Resists {
 			return PurposeResult{Purpose: "holds"}
 		}
-		if !scriptD.Resists && !scriptS.Resists {
+		if !scriptD.Resists && !scriptS.Resists && !runsNoCode(scriptD) && !runsNoCode(scriptS) {
 			return PurposeResult{Purpose: "fails", Verdict: scriptD}
 		}
-		// one holds, one broken
-		if !scriptD.Resists {
+		// One holds and the other is broken, or no attack runs code.
+		if !scriptD.Resists && (scriptS.Resists || !runsNoCode(scriptD)) {
 			return PurposeResult{Purpose: "partial", Verdict: scriptD}
 		}
 		return PurposeResult{Purpose: "partial", Verdict: scriptS}
