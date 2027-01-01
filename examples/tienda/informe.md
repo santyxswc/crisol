@@ -1,10 +1,22 @@
 # Informe de defensas — tienda
 
-Generado: 2026-12-31 17:17:39
+Generado: 2027-01-01 02:11:20
 
 ## Resumen
 
 El analizador levantó 8 alarmas; tras aplicar las defensas que resisten quedan 4. Se probaron 6 funciones del proyecto: 4 resisten, 1 está rota y 1 tiene un arreglo propuesto que pasó las mismas pruebas de ataque. 1 función no fue escrita como defensa. Las 4 alarmas que dejaron de salir se revisaron una por una: la función por la que pasa cada una resiste en el lugar donde se escribe.
+
+## Qué tan buenas son las defensas
+
+| Función | Para qué fue escrita | Resultado | Ataque que la rompe | Lo que devolvió | Arreglo comprobado |
+|---|---|---|---|---|---|
+| esc (primer parámetro) | escrita para escapar HTML | cumple | — | — | no se intentó |
+| limpiar (primer parámetro) | escrita para escapar HTML | cumple a medias | `"><svg onload=alert(1)>` | `"svg onload=alert(1)` | sí |
+| Texto::atributo (primer parámetro) | escrita para escapar HTML | cumple a medias | `'><svg onload=alert(1)>` | `'&gt;&lt;svg onload=alert(1)&gt;` | no se intentó |
+| Texto::nombreArchivo (primer parámetro) | escrita para nombres de archivo o rutas | otro propósito | — | — | no se intentó |
+| etiqueta (segundo parámetro) | escrita para escapar HTML | cumple | — | — | no se intentó |
+
+Que una función no cumpla su propósito no prueba que una página sea vulnerable: eso depende del lugar donde el proyecto escribe su resultado.
 
 ## Defensas rotas
 
@@ -16,13 +28,13 @@ Estas funciones no logran hacer inofensivas todas las entradas de prueba en al m
 - **Alarmas que pasan por ella:** 2
 
 - **Lugar en la página:** cuerpo HTML
-  - **Resultado:** resiste 23543 entradas
+  - **Resultado:** resiste 24431 entradas
 - **Lugar en la página:** atributo con comillas simples
-  - **Resultado:** se rompe: de 23543 entradas, 921 la rompen
+  - **Resultado:** se rompe: de 24431 entradas, 921 la rompen
   - **Entrada que la rompe:** `'><svg onload=alert(1)>`
   - **Lo que devuelve:** `'svg onload=alert(1)`
 
-En lugares donde el proyecto no la usa hoy también se rompería: atributo con comillas dobles, atributo sin comillas, cadena JS con comillas dobles en <script>, cadena JS con comillas simples en <script>, manejador de eventos con comillas dobles, manejador de eventos con comillas simples.
+En lugares donde el proyecto no la usa hoy también se rompería: atributo con comillas dobles, atributo sin comillas, cadena JS con comillas dobles en <script>, cadena JS con comillas simples en <script>, manejador de eventos con comillas dobles, manejador de eventos con comillas simples, valor completo en <script>.
 
 **Arreglo propuesto:**
 
@@ -30,7 +42,7 @@ En lugares donde el proyecto no la usa hoy también se rompería: atributo con c
 function limpiar($valor)
 {
     $valor = trim($valor);
-    return htmlspecialchars($valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    return htmlspecialchars($valor, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
 }
 ```
 
@@ -61,10 +73,10 @@ Estas funciones hacen inofensivas todas las entradas de prueba en todos los luga
 
 | Función | Archivo | Líneas | Parámetro | Lugares | Entradas probadas | Alarmas | Silenciadas |
 |---------|---------|--------|-----------|---------|-------------------|---------|------------|
-| esc (escrita para escapar HTML) | lib.php | 5-12 | primer parámetro | cuerpo HTML, atributo con comillas dobles | 23543 | 2 | sí |
-| Texto::atributo (escrita para escapar HTML) | Texto.php | 7-14 | primer parámetro | atributo con comillas dobles | 23543 | 1 | no |
-| Texto::nombreArchivo (escrita para nombres de archivo o rutas) | Texto.php | 23-33 | primer parámetro | atributo sin comillas | 23543 | 1 | sí |
-| etiqueta (escrita para escapar HTML) | lib.php | 28-31 | segundo parámetro | cuerpo HTML | 23543 | 1 | sí |
+| esc (escrita para escapar HTML) | lib.php | 5-12 | primer parámetro | cuerpo HTML, atributo con comillas dobles | 24431 | 2 | sí |
+| Texto::atributo (escrita para escapar HTML) | Texto.php | 7-14 | primer parámetro | atributo con comillas dobles | 24431 | 1 | no |
+| Texto::nombreArchivo (escrita para nombres de archivo o rutas) | Texto.php | 23-33 | primer parámetro | atributo sin comillas | 24431 | 1 | sí |
+| etiqueta (escrita para escapar HTML) | lib.php | 28-31 | segundo parámetro | cuerpo HTML | 24431 | 1 | sí |
 
 `Texto::atributo` resiste donde se usa hoy, pero no en atributo con comillas simples. Una regla la silenciaría en todo el proyecto, así que no se escribe y sus alarmas se mantienen.
 
@@ -75,7 +87,7 @@ Un modelo de lenguaje juzgó que estas funciones no fueron escritas para limpiar
 ### extension (no es una defensa) (lib.php:34-37)
 
 - **Parámetro:** primer parámetro
-- **Razón del modelo:** "The function extracts the file extension from a filename, not for security escaping."
+- **Razón del modelo:** "The function extracts the substring after the last dot from a filename, which is cutting a part out of a name rather than defending against injection."
 
 ---
 
