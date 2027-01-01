@@ -394,6 +394,7 @@ func TestPlaceLabel(t *testing.T) {
 		"attr-unquoted":  "atributo sin comillas",
 		"script-double":  "cadena JS con comillas dobles en <script>",
 		"script-single":  "cadena JS con comillas simples en <script>",
+		"script-value":   "valor completo en <script>",
 		"handler-double": "manejador de eventos con comillas dobles",
 		"handler-single": "manejador de eventos con comillas simples",
 		"unknown":        "desconocido",

@@ -59,7 +59,7 @@ Todas las funciones se pudieron probar.
 |---|---|
 | `esc` | Resiste 24 431 entradas en el cuerpo y en atributos entre comillas. Sus dos alarmas dejan de salir. |
 | `etiqueta` | El dato entra por el segundo parámetro y pasa por otras dos funciones del proyecto. Resiste. |
-| `Texto::nombreArchivo` | Método estático que solo deja pasar letras, números, punto y guiones. Resiste en los ocho lugares, incluido un atributo sin comillas. |
+| `Texto::nombreArchivo` | Método estático que solo deja pasar letras, números, punto y guiones. Resiste en los ocho lugares donde se escribe un texto, incluido un atributo sin comillas. |
 | `Texto::atributo` | Resiste donde se usa hoy, pero no entre comillas simples. No se escribe regla y su alarma se mantiene. |
 | `limpiar` | Rota: `'><svg onload=alert(1)>` se sale de un atributo entre comillas simples. Se propone un arreglo que pasó la misma batería, con la lista de textos normales que cambiarían. |
 | `extension` | No es una defensa. No se concluye nada y su alarma se mantiene. |

@@ -8,6 +8,7 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"html"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/santyxswc/crisol/internal/bench"
 	"github.com/santyxswc/crisol/internal/engine"
@@ -79,8 +81,7 @@ func TestOwnMarkupIsNotAFailure(t *testing.T) {
 		class string
 		act   func(string) string
 	}{
-		"own tag":    {"html-escaper", func(s string) string { return "<b>" + html.EscapeString(s) + "</b>" }},
-		"own quotes": {"js-escaper", func(s string) string { return `"` + strings.NewReplacer(`"`, `\"`, `\`, `\\`).Replace(s) + `"` }},
+		"own tag": {"html-escaper", func(s string) string { return "<b>" + html.EscapeString(s) + "</b>" }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -90,6 +91,62 @@ func TestOwnMarkupIsNotAFailure(t *testing.T) {
 			}
 			if sum := Summarize(res); sum.DefensasProbadas != 0 || sum.Fallan != 0 || sum.SinEjecutar != 1 {
 				t.Errorf("summary = %+v", sum)
+			}
+		})
+	}
+}
+
+// jsonWith returns what json_encode does with a text, and then replaces what
+// the pairs say, as the flags of json_encode do.
+func jsonWith(pairs ...string) func(string) string {
+	flags := strings.NewReplacer(pairs...)
+	return func(s string) string {
+		if !utf8.ValidString(s) {
+			return ""
+		}
+		var b strings.Builder
+		e := json.NewEncoder(&b)
+		e.SetEscapeHTML(false)
+		if err := e.Encode(s); err != nil {
+			return ""
+		}
+		return flags.Replace(strings.TrimSuffix(b.String(), "\n"))
+	}
+}
+
+// TestWholeValue checks the functions that write a JavaScript value with its
+// quotes, which are judged where a value goes and not inside a string.
+func TestWholeValue(t *testing.T) {
+	t.Parallel()
+	const inScript = "<!doctype html><html><body><script>var a = <?php\necho clean_input($_GET['x']);\n?>;</script>"
+	const nowhere = "<?php\necho clean_input($_GET['x']);\n"
+	for name, c := range map[string]struct {
+		class, page     string
+		act             func(string) string
+		status, purpose string
+		output          string // what the breaking output contains
+		fix             bool   // whether a repair is tried
+	}{
+		"hex tag":           {"js-escaper", inScript, jsonWith("<", `\u003C`, ">", `\u003E`), "resists", "holds", "", false},
+		"hex tag, no place": {"js-escaper", nowhere, jsonWith("<", `\u003C`, ">", `\u003E`), StatusUnplaced, "holds", "", false},
+		"plain":             {"js-escaper", inScript, jsonWith("/", `\/`), "broken", "partial", "<!--<script>", true},
+		"unescaped slashes": {"js-escaper", nowhere, jsonWith(), StatusUnplaced, "fails", "</script>", true},
+		"html escaper":      {"html-escaper", inScript, html.EscapeString, "broken", "holds", "+alert(1)+", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfg := actingConfig(t, c.class, c.act)
+			if err := os.WriteFile(filepath.Join(cfg.Root, "page.php"), []byte(c.page), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			o, _ := runConfig(t, cfg)
+			if got := Purpose(o).Purpose; o.Status != c.status || got != c.purpose || (o.Fix != nil) != c.fix || o.Rule {
+				t.Errorf("status %q, purpose %q, fix %v, rule %v", o.Status, got, o.Fix, o.Rule)
+			}
+			for _, v := range o.Places {
+				if v.Place == "script-value" && (v.Resists != (c.output == "") || !strings.Contains(v.Output, c.output)) {
+					t.Errorf("verdict %+v", v)
+				}
 			}
 		})
 	}

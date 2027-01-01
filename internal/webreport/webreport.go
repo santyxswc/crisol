@@ -102,6 +102,7 @@ var dangerSentences = map[string]string{
 	"attr-unquoted":  "terminar el atributo sin comillas y agregar atributos o código que se ejecuta al abrir la página",
 	"script-double":  "cerrar la cadena de JavaScript y ejecutar código propio dentro del script",
 	"script-single":  "cerrar la cadena de JavaScript y ejecutar código propio dentro del script",
+	"script-value":   "escribir código JavaScript propio en el lugar del valor, sin tener que cerrar ninguna cadena",
 	"handler-double": "cerrar el manejador de eventos y ejecutar código propio cuando se usa la página",
 	"handler-single": "cerrar el manejador de eventos y ejecutar código propio cuando se usa la página",
 }
@@ -114,6 +115,7 @@ var placeLabels = map[string]string{
 	"attr-unquoted":  "atributo sin comillas",
 	"script-double":  "cadena JS con comillas dobles en script",
 	"script-single":  "cadena JS con comillas simples en script",
+	"script-value":   "valor completo en script",
 	"handler-double": "manejador de eventos con comillas dobles",
 	"handler-single": "manejador de eventos con comillas simples",
 	"unknown":        "desconocido",

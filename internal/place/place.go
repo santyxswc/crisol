@@ -26,11 +26,15 @@ const (
 	HandlerDouble Place = "handler-double"
 	// HandlerSingle is the place inside a single-quoted JavaScript string within an event-handler attribute (e.g., onclick='f(...)').
 	HandlerSingle Place = "handler-single"
+	// ScriptValue is the place where a whole JavaScript value is written in a
+	// <script> element, quotes included, as json_encode does in
+	// <script>var a = <?= js_encode($x) ?>;</script>.
+	ScriptValue Place = "script-value"
 	// Unknown is returned when the place cannot be determined.
 	Unknown Place = "unknown"
 )
 
-// All returns the eight known places.
+// All returns the nine known places.
 func All() []Place {
 	return []Place{
 		HTMLBody,
@@ -41,6 +45,7 @@ func All() []Place {
 		ScriptSingle,
 		HandlerDouble,
 		HandlerSingle,
+		ScriptValue,
 	}
 }
 
@@ -63,6 +68,9 @@ func (p Place) Template() (prefix, suffix string) {
 		return `<script>var a = "`, `";</script><p id="after">t</p>`
 	case ScriptSingle:
 		return `<script>var a = '`, `';</script><p id="after">t</p>`
+	case ScriptValue:
+		// The value comes with its own quotes, as json_encode writes it.
+		return `<script>var a = `, `;</script><p id="after">t</p>`
 	case HandlerDouble:
 		// onclick='f("OUTPUT")' - attribute single-quoted, JS string double-quoted
 		return `<button id='pre' onclick='f("`, `")'>x</button><p id="after">t</p>`

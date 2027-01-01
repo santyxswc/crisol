@@ -92,10 +92,11 @@ El mismo texto es inofensivo en un lugar y peligroso en otro. `" onfocus=…`
 no hace nada en el cuerpo de la página y rompe un atributo entre comillas
 dobles. Por eso una función no «es segura»: resiste o no en un lugar.
 
-Crisol reconoce ocho lugares leyendo el HTML alrededor del punto de salida
+Crisol reconoce nueve lugares leyendo el HTML alrededor del punto de salida
 con un autómata: cuerpo, atributo entre comillas dobles, entre comillas
 simples y sin comillas, texto de un script entre comillas dobles y simples,
-y manejador de eventos entre comillas dobles y simples. Cuando no puede
+valor completo de un script, y manejador de eventos entre comillas dobles y
+simples. Cuando no puede
 determinar el lugar no lo adivina: lo marca como desconocido.
 
 El autómata lee el archivo de arriba abajo, una sola vez, y lee seguidas las
@@ -115,8 +116,15 @@ y no se toca más. En `echo armarLista(esc($x))`, o cuando una variable junta
 HTML en varios pasos, el dato puede quedar dentro de un atributo o de un script
 que no se ve desde ahí, y el lugar es desconocido.
 
-También lo es dentro de comentarios, de estilos y del código de un script
-fuera de sus cadenas; al comienzo de una dirección como la de `href`, donde
+El valor completo es el de `var a = <?= json_encode($x) ?>;`: el código espera
+ahí un valor y lo que sigue cierra la expresión. Lo que se escribe tiene que
+ser un solo valor literal, con sus propias comillas. Una función hecha para
+HTML no sirve en ese lugar: `alert(1)` no tiene ningún carácter que ella cambie.
+En ese caso Crisol lo muestra y no propone un arreglo de la función, porque lo
+que hay que cambiar es el uso.
+
+También es desconocido dentro de comentarios, de estilos y del resto del código
+de un script; al comienzo de una dirección como la de `href`, donde
 cabría un `javascript:`; en un archivo que no empieza la página, porque depende
 de quién lo incluya, y en una función, porque depende de quién la llame.
 
@@ -184,7 +192,7 @@ etiquetas o atributos nuevos, o el texto se sale de su script, la salida
 rompió el lugar. No busca palabras sospechosas: mira la estructura.
 
 Como la salida de la función no depende del lugar, cada función se revisa
-en los ocho lugares con una sola ejecución.
+en los nueve lugares con una sola ejecución.
 
 ### Cuándo se silencia una alarma
 
@@ -196,7 +204,7 @@ Por eso el listón para escribirla es más alto que «resistió donde se usa»:
    comillas simples, se use ahí o no. Es lo mismo que el analizador da por
    hecho de `htmlspecialchars` con `ENT_QUOTES`.
 3. Ninguno de sus usos está en un lugar desconocido. Si alguno lo está, no se
-   concluye nada, aunque resista en los ocho lugares: ese punto puede ser uno
+   concluye nada, aunque resista en los nueve lugares: ese punto puede ser uno
    que ninguna prueba cubre, como el comienzo de un `href`.
 4. Después de la segunda pasada se revisa cada alarma que dejó de salir.
    Para el lugar de cada una se vuelve a pasar el analizador solo con las
@@ -263,6 +271,8 @@ hecho ya no vale. Las reglas se generan de los hechos en cada ejecución.
 - Lo que falta se reconoce por el error de PHP. Si la función atrapa ella
   misma el error de una función o una clase que no está, la prueba no se
   entera.
+- Lo que el script hace después con el valor no se mira. Si lo pasa a `eval` o
+  a `innerHTML`, puede ser peligroso aunque el lugar resista.
 - El lugar es la posición en el HTML, no el significado del atributo. Una
   función que escapa bien no impide un `javascript:` dentro de un `href`.
 - La función se prueba con los demás argumentos que propone el modelo. Una

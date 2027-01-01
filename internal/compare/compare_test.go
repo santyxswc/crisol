@@ -34,7 +34,7 @@ func (f *fakeModel) Chat(ctx context.Context, msgs []llm.Message) (string, error
 	return r, nil
 }
 
-// validReply builds an answer with all eight keys set to value.
+// validReply builds an answer with all nine keys set to value.
 func validReply(value bool) string {
 	var b strings.Builder
 	b.WriteString(`{"places": {`)

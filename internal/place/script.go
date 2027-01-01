@@ -216,6 +216,30 @@ func (s *script) openString() byte {
 	return s.quote
 }
 
+// wantsValue reports whether the code is at a point where a whole value is
+// expected, as after `var a = `.
+func (s *script) wantsValue() bool {
+	if s.unknown || s.cut || s.handler || s.state != jsCode {
+		return false
+	}
+	return s.last != 0 && strings.IndexByte("=(,:[", s.last) >= 0 || s.lastWord() == "return"
+}
+
+// endsValue reports whether the code that follows a value ends its expression,
+// so that the value is all there is in it. A line break does not: the
+// expression may go on in the next line.
+func endsValue(rest string) bool {
+	rest = strings.TrimLeft(rest, spaces)
+	if rest == "" {
+		return false
+	}
+	if strings.IndexByte(";,)]}", rest[0]) >= 0 {
+		return true
+	}
+	const end = "</script"
+	return hasPrefixFold(rest, end) && len(rest) > len(end) && strings.IndexByte(spaces+"/>", rest[len(end)]) >= 0
+}
+
 // isNameByte reports whether c can be part of a name or a number in
 // JavaScript.
 func isNameByte(c byte) bool {

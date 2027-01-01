@@ -176,7 +176,7 @@ func Locate(src []byte, line, col int, opts Options) (Place, Reason) {
 		}
 		return pg.place()
 	}
-	return stmt.place(pg)
+	return stmt.place(pg, last.writtenAfter(text, last.statementEnd(off)))
 }
 
 // blocksOf returns the PHP blocks of the file and the index of the one that
