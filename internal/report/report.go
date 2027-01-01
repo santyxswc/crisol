@@ -606,6 +606,8 @@ func placeLabel(p string) string {
 		return "cadena JS con comillas dobles en <script>"
 	case "script-single":
 		return "cadena JS con comillas simples en <script>"
+	case "script-value":
+		return "valor completo en <script>"
 	case "handler-double":
 		return "manejador de eventos con comillas dobles"
 	case "handler-single":

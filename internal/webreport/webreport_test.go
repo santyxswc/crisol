@@ -236,7 +236,7 @@ func TestDangerSentencesForAllPlaces(t *testing.T) {
 	t.Parallel()
 	places := []string{
 		"html-body", "attr-double", "attr-single", "attr-unquoted",
-		"script-double", "script-single", "handler-double", "handler-single",
+		"script-double", "script-single", "script-value", "handler-double", "handler-single",
 	}
 	for _, place := range places {
 		o := pipeline.Outcome{

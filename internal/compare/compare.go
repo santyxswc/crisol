@@ -21,7 +21,7 @@ import (
 	"github.com/santyxswc/crisol/internal/llm"
 )
 
-// Places are the eight places of the page, in a fixed order.
+// Places are the nine places of the page, in a fixed order.
 var Places = []string{
 	"html-body",
 	"attr-double",
@@ -29,6 +29,7 @@ var Places = []string{
 	"attr-unquoted",
 	"script-double",
 	"script-single",
+	"script-value",
 	"handler-double",
 	"handler-single",
 }
@@ -41,7 +42,7 @@ var basicPlaces = map[string]bool{
 }
 
 // Answer is the model's judgement for one function, given without running it.
-// Places maps each of the eight places to whether the model says the result
+// Places maps each of the nine places to whether the model says the result
 // is safe there.
 type Answer struct {
 	Function string
@@ -79,7 +80,7 @@ type Report struct {
 	Model string `json:"model,omitempty"`
 	// Functions is the number of functions whose answers were compared.
 	Functions int `json:"functions"`
-	// Places holds the counts for each of the eight places.
+	// Places holds the counts for each of the nine places.
 	Places map[string]Counts `json:"places"`
 	// Basic holds the counts for html-body, attr-double and attr-single.
 	Basic Counts `json:"basic"`
@@ -94,7 +95,7 @@ type Report struct {
 }
 
 // Ask asks the model, for one function and without running anything, whether
-// its result is safe in each of the eight places. A bad answer is asked again
+// its result is safe in each of the nine places. A bad answer is asked again
 // once; if the second answer is also bad, it returns an error.
 func Ask(ctx context.Context, c llm.Chatter, function, source string, param int) (Answer, error) {
 	prompt := askPrompt(function, source, param)
@@ -133,13 +134,14 @@ For each of the places below, say whether the result of the function is safe the
 - attr-unquoted: an attribute value without quotes: <input value=RESULT>
 - script-double: a double-quoted string of a script: <script>var a = "RESULT";</script>
 - script-single: a single-quoted string of a script: <script>var a = 'RESULT';</script>
+- script-value: a whole value of a script, with no quotes around it: <script>var a = RESULT;</script>
 - handler-double: a double-quoted string in an event handler: <button onclick='f("RESULT")'>
 - handler-single: a single-quoted string in an event handler: <button onclick="f('RESULT')">
 
 Answer with one JSON object and nothing else:
-{"places": {"html-body": true, "attr-double": true, "attr-single": true, "attr-unquoted": true, "script-double": true, "script-single": true, "handler-double": true, "handler-single": true}, "reason": "one sentence"}
+{"places": {"html-body": true, "attr-double": true, "attr-single": true, "attr-unquoted": true, "script-double": true, "script-single": true, "script-value": true, "handler-double": true, "handler-single": true}, "reason": "one sentence"}
 
-true means that no input can break out of that place. All eight keys are required.`, source, where)
+true means that no input can break out of that place. All nine keys are required.`, source, where)
 }
 
 // ordinal names the position of a parameter index that starts at zero.
@@ -152,7 +154,7 @@ func ordinal(index int) string {
 }
 
 // parseAnswer extracts and checks the JSON answer of the model. Every one of
-// the eight keys must be present and boolean.
+// the nine keys must be present and boolean.
 func parseAnswer(raw, function string) (Answer, error) {
 	start := strings.Index(raw, "{")
 	end := strings.LastIndex(raw, "}")

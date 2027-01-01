@@ -7,6 +7,8 @@
 package pipeline
 
 import (
+	"strings"
+
 	"github.com/santyxswc/crisol/internal/facts"
 	"github.com/santyxswc/crisol/internal/place"
 )
@@ -83,6 +85,22 @@ func Purpose(o Outcome) PurposeResult {
 		return PurposeResult{Purpose: "partial", Verdict: attrS}
 	}
 
+	// js-escaper that returns the value with its quotes: script-value
+	if o.Description.Class == "js-escaper" && o.OwnQuotes {
+		v, ok := getVerdict(string(place.ScriptValue))
+		switch {
+		case !ok:
+			return PurposeResult{Purpose: ""}
+		case v.Resists:
+			return PurposeResult{Purpose: "holds"}
+		case strings.Contains(v.Output, "<!--"):
+			// No attack runs code. This one only keeps the script element
+			// from ending where it should.
+			return PurposeResult{Purpose: "partial", Verdict: v}
+		}
+		return PurposeResult{Purpose: "fails", Verdict: v}
+	}
+
 	// js-escaper: script-double, script-single
 	if o.Description.Class == "js-escaper" {
 		scriptD, okScriptD := getVerdict("script-double")
@@ -129,13 +147,17 @@ func brokenUse(o Outcome) (facts.PlaceVerdict, bool) {
 }
 
 // purposePlaces returns the places that judge the purpose of a class: the
-// HTML places for an html-escaper, the script places for a js-escaper. It is
-// nil for any other class, whose purpose is not judged.
-func purposePlaces(class string) []place.Place {
+// HTML places for an html-escaper, the strings of a script for a js-escaper,
+// or the whole value when it writes its own quotes. It is nil for any other
+// class, whose purpose is not judged.
+func purposePlaces(class string, ownQuotes bool) []place.Place {
 	switch class {
 	case "html-escaper":
 		return []place.Place{place.HTMLBody, place.AttrDouble, place.AttrSingle}
 	case "js-escaper":
+		if ownQuotes {
+			return []place.Place{place.ScriptValue}
+		}
 		return []place.Place{place.ScriptDouble, place.ScriptSingle}
 	}
 	return nil

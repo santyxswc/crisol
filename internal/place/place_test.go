@@ -22,6 +22,7 @@ func TestAll(t *testing.T) {
 		ScriptSingle,
 		HandlerDouble,
 		HandlerSingle,
+		ScriptValue,
 	}
 	if len(places) != len(expected) {
 		t.Fatalf("All() returned %d places, want %d", len(places), len(expected))
@@ -51,6 +52,7 @@ func TestTemplate(t *testing.T) {
 		{"AttrUnquoted", AttrUnquoted, `<input id=pre value=`, `><p id="after">t</p>`, true},
 		{"ScriptDouble", ScriptDouble, `<script>var a = "`, `";</script><p id="after">t</p>`, false},
 		{"ScriptSingle", ScriptSingle, `<script>var a = '`, `';</script><p id="after">t</p>`, false},
+		{"ScriptValue", ScriptValue, `<script>var a = `, `;</script><p id="after">t</p>`, false},
 		{"HandlerDouble", HandlerDouble, `<button id='pre' onclick='f("`, `")'>x</button><p id="after">t</p>`, true},
 		{"HandlerSingle", HandlerSingle, `<button id="pre" onclick="f('`, `')">x</button><p id="after">t</p>`, true},
 		{"Unknown", Unknown, ``, ``, false},

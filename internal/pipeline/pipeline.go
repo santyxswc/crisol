@@ -94,6 +94,7 @@ type Outcome struct {
 	NoRule       string               // missing places preventing rule creation
 	Withdrawn    string               // reason a previously written rule was withdrawn
 	Untouched    bool                 // it returned every attack as it came, except for blanks: it does nothing for a page
+	OwnQuotes    bool                 // it writes a whole JavaScript value, quotes included
 	DeclConflict string               // multiple declarations with different bodies prevent rule creation
 	Doubt        string               // what the second reading said, when it does not confirm that the function is a defence
 }
@@ -343,7 +344,8 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 	if early != nil {
 		return *early
 	}
-	judged := append(purposePlaces(desc.Class), places...)
+	ownQuotes := writesValue(result.Outputs)
+	judged := append(purposePlaces(desc.Class, ownQuotes), places...)
 	own := writesMarkup(judged, attack.Battery()[:1], result.Outputs[:1]) // the first input is a harmless word
 	var placeVerdicts []facts.PlaceVerdict
 	if !own {
@@ -389,6 +391,7 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 		NoRule:       noRule,
 		DeclConflict: declConflict,
 		Untouched:    onlyBlanks(attack.Battery(), result.Outputs),
+		OwnQuotes:    ownQuotes,
 	}
 	if audited {
 		outcome.Reason = "no alarm goes through it; only its purpose is judged"
@@ -404,6 +407,12 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 			outcome.Doubt = reason
 		}
 	}
+	if !ownQuotes && slices.Contains(places, place.ScriptValue) {
+		// The function returns a text and the project writes it where a whole
+		// value goes. No version of it can be right there and in the page:
+		// what has to change is the use.
+		return outcome
+	}
 	if cfg.Repair && cfg.Model != nil && status == "broken" && len(places) > 0 {
 		outcome.Fix = attemptRepair(ctx, cfg, cand, subj, depIdx, desc, places, result.Outputs)
 	} else if cfg.Repair && cfg.Model != nil && status == StatusUnplaced {
@@ -411,7 +420,7 @@ func processCandidate(ctx context.Context, cfg Config, cand engine.Candidate, st
 		// function that fails its purpose can be repaired even when its
 		// place of use is unknown. It still gets no rule.
 		if pr := Purpose(outcome); pr.Purpose == "fails" || pr.Purpose == "partial" {
-			outcome.Fix = attemptRepair(ctx, cfg, cand, subj, depIdx, desc, purposePlaces(desc.Class), result.Outputs)
+			outcome.Fix = attemptRepair(ctx, cfg, cand, subj, depIdx, desc, purposePlaces(desc.Class, ownQuotes), result.Outputs)
 		}
 	}
 	return outcome
@@ -896,15 +905,15 @@ func checkPlaces(places []place.Place, outputs []bench.Output, unknownCount int)
 	var verdicts []facts.PlaceVerdict
 	for _, p := range allPlaces {
 		used := usedSet[p]
-		brokenCount, firstBreakInput, firstBreakOutput := 0, "", ""
+		brokenCount, shown, firstBreakInput, firstBreakOutput := 0, 0, "", ""
 		for i, out := range outputs {
 			if out.Err != "" {
 				continue
 			}
 			if v := oracle.Check(p, out.Value); v.Broken {
 				brokenCount++
-				if firstBreakInput == "" {
-					firstBreakInput, firstBreakOutput = attack.Battery()[i], out.Value
+				if n := showing(p, out.Value); n > shown {
+					shown, firstBreakInput, firstBreakOutput = n, attack.Battery()[i], out.Value
 				}
 			}
 		}
@@ -1108,24 +1117,25 @@ func attemptRepair(
 	}
 }
 
-// findBrokenPlace locates the first place and input that breaks the function.
+// findBrokenPlace locates the first place that breaks the function and the
+// input that shows it best.
 func findBrokenPlace(places []place.Place, outputs []bench.Output) (place.Place, string, string) {
-	for _, p := range places {
-		for i, out := range outputs {
-			if out.Err != "" {
-				continue
-			}
-			if v := oracle.Check(p, out.Value); v.Broken {
-				return p, attack.Battery()[i], out.Value
-			}
+	for _, v := range checkPlaces(places, outputs, 0) {
+		if v.Used && !v.Resists {
+			return place.Place(v.Place), v.BrokenBy, v.Output
 		}
 	}
 	return "", "", ""
 }
 
-// allRequiredPlacesResist checks that the function resists in all required HTML places.
+// allRequiredPlacesResist checks that the function resists in all required HTML
+// places. One that writes the quotes of a JavaScript value cannot, and is only
+// asked to resist where it is used.
 func allRequiredPlacesResist(places []place.Place, outputs []bench.Output) bool {
 	requiredPlaces := map[string]bool{"html-body": true, "attr-double": true, "attr-single": true}
+	if writesValue(outputs) {
+		requiredPlaces = nil
+	}
 	verdicts := checkPlaces(places, outputs, 0)
 	for _, v := range verdicts {
 		if (v.Used || requiredPlaces[v.Place]) && !v.Resists {
@@ -1189,6 +1199,9 @@ func testBenign(
 			if origVal != fixVal {
 				tried++
 				visible := !hasHTMLPlace || html.UnescapeString(origVal) != html.UnescapeString(fixVal)
+				if sameValue(origVal, fixVal) {
+					visible = false
+				}
 				changes = append(changes, Change{
 					Input:   input,
 					Before:  origVal,

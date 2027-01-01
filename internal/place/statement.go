@@ -252,8 +252,9 @@ func (p *page) write(parts []part, at func(part)) bool {
 
 // place returns the place of the values that the statement writes in a page.
 // All of them have to be in the same one, because the position does not say
-// which is meant. What comes after the last value makes no difference.
-func (o *output) place(pg page) (Place, Reason) {
+// which is meant. What comes after a value, in the statement and then in after,
+// only matters in the code of a script, where it has to end the expression.
+func (o *output) place(pg page, after string) (Place, Reason) {
 	last := -1
 	for i, p := range o.parts {
 		if p.value && !p.noText {
@@ -267,10 +268,14 @@ func (o *output) place(pg page) (Place, Reason) {
 		return Unknown, ReasonPosition // it writes nothing of a user
 	}
 	found, reason := Place(""), Reason("")
+	i := -1
 	ok := pg.write(o.parts[:last+1], func(p part) {
+		for i++; !o.parts[i].value; i++ {
+		}
 		if p.noText {
 			return
 		}
+		pg.rest = textAfter(o.parts[i+1:], after)
 		where, why := pg.place()
 		switch {
 		case found == "", where == Unknown && found != Unknown:
@@ -283,6 +288,47 @@ func (o *output) place(pg page) (Place, Reason) {
 		return Unknown, ReasonMarkup
 	}
 	return found, reason
+}
+
+// textAfter returns the text that the parts write before their first value,
+// and after when they have none.
+func textAfter(parts []part, after string) string {
+	text := ""
+	for _, p := range parts {
+		if p.value {
+			return text
+		}
+		text += p.text
+	}
+	return text + after
+}
+
+// writtenAfter returns what is known to be written to the page after the
+// statement that ends at an offset of the block: the texts of the output
+// statements that follow it with nothing in between, and the HTML after the
+// block. It stops at anything else.
+func (b *phpBlock) writtenAfter(text string, end int) string {
+	written := ""
+	for {
+		for end < b.codeEnd && strings.IndexByte("; \t\r\n", text[end]) >= 0 {
+			end++
+		}
+		if end >= b.codeEnd {
+			return written + text[b.end:nextPHP(text, b.end)]
+		}
+		keyword := startsOutput.FindString(text[end:b.codeEnd])
+		next := b.outputAt(text, end)
+		if keyword == "" || next == nil || next.parts == nil {
+			return written
+		}
+		for _, p := range next.parts {
+			if p.value {
+				return written
+			}
+			written += p.text
+		}
+		end = b.statementEnd(end + len(keyword))
+	}
 }
 
 // conditional returns the place of a statement whose expression has other

@@ -101,6 +101,7 @@ type page struct {
 	element string // raw element that is open
 	escaped bool   // the script element is between <!-- and -->
 	fresh   bool   // a comment was just opened
+	rest    string // what is known to be written after the value being placed
 }
 
 // attr is an attribute of a tag.
@@ -482,6 +483,9 @@ func (p *page) place() (Place, Reason) {
 				return ScriptDouble, ""
 			case '\'':
 				return ScriptSingle, ""
+			}
+			if p.code.wantsValue() && endsValue(p.rest) {
+				return ScriptValue, ""
 			}
 			return Unknown, ReasonScript
 		case "style":

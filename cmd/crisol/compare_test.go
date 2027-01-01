@@ -35,9 +35,9 @@ func (f *fakeChatter) Chat(ctx context.Context, msgs []llm.Message) (string, err
 	return r, nil
 }
 
-// safeReply builds an answer with all eight keys set to true.
+// safeReply builds an answer with all nine keys set to true.
 func safeReply() string {
-	return `{"places": {"html-body": true, "attr-double": true, "attr-single": true, "attr-unquoted": true, "script-double": true, "script-single": true, "handler-double": true, "handler-single": true}, "reason": "escapes"}`
+	return `{"places": {"html-body": true, "attr-double": true, "attr-single": true, "attr-unquoted": true, "script-double": true, "script-single": true, "script-value": true, "handler-double": true, "handler-single": true}, "reason": "escapes"}`
 }
 
 // setupCompare writes a project with one function (source, without a

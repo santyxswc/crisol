@@ -167,7 +167,9 @@ func stringBody(s string, q byte) bool {
 
 // extraCheck applies the per-place confinement check that complements the
 // skeleton comparison, mirroring the reference for the places it has and the
-// same logic for their single- and double-quoted twins.
+// same logic for their single- and double-quoted twins. In the script-value
+// place the script holds one whole literal value, quotes included, and the
+// skeleton comparison finds a `</script>` or a `<!--<script>` inside it.
 func extraCheck(p place.Place, root *html.Node) string {
 	switch p {
 	case place.HTMLBody:
@@ -196,6 +198,25 @@ func extraCheck(p place.Place, root *html.Node) string {
 		inner := t[len(expectedPrefix) : len(t)-len(expectedSuffix)]
 		if !stringBody(inner, quote) {
 			return "left the JS string"
+		}
+		return ""
+
+	case place.ScriptValue:
+		n := findNode(root, func(n *html.Node) bool {
+			return n.Type == html.ElementNode && n.Data == "script"
+		})
+		if n == nil {
+			return "script lost"
+		}
+		t := textContent(n)
+		expectedPrefix := `var a = `
+		expectedSuffix := `;`
+		if !strings.HasPrefix(t, expectedPrefix) || !strings.HasSuffix(t, expectedSuffix) || len(t) < len(expectedPrefix)+len(expectedSuffix) {
+			return "script text changed shape"
+		}
+		inner := t[len(expectedPrefix) : len(t)-len(expectedSuffix)]
+		if !inertValue(inner) {
+			return "the script holds code and not one value"
 		}
 		return ""
 

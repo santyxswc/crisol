@@ -337,7 +337,7 @@ func TestDeclaredName(t *testing.T) {
 	}
 }
 
-// TestRunUnknownUseIsNeverConcluded: the function resists in the eight places,
+// TestRunUnknownUseIsNeverConcluded: the function resists in the nine places,
 // and its only use is at the start of an address, which none of them covers.
 func TestRunUnknownUseIsNeverConcluded(t *testing.T) {
 	t.Parallel()
@@ -365,8 +365,8 @@ func TestRunUnknownUseIsNeverConcluded(t *testing.T) {
 			t.Errorf("the function does not resist in %s", v.Place)
 		}
 	}
-	if known != 8 || len(o.Places) != 9 {
-		t.Errorf("%d known places of %d, want 8 of 9", known, len(o.Places))
+	if known != 9 || len(o.Places) != 10 {
+		t.Errorf("%d known places of %d, want 9 of 10", known, len(o.Places))
 	}
 	if o.Status != StatusUnplaced || o.ReasonCode != "unknown-place" || o.Rule {
 		t.Errorf("status %q, code %q, rule %v; want %q, unknown-place and no rule", o.Status, o.ReasonCode, o.Rule, StatusUnplaced)
